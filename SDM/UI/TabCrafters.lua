@@ -134,17 +134,22 @@ local function Build(panel)
     d.list = UI.List(d, 26, function(row)
         row.name = UI.Text(row, "GameFontHighlight")
         row.name:SetPoint("LEFT", 4, 0)
-        row.name:SetWidth(150)
+        row.name:SetPoint("RIGHT", -124, 0)
         row.name:SetWordWrap(false)
         row.whisper = UI.Button(row, "Whisper", 70)
         row.whisper:SetHeight(20)
         row.whisper:SetPoint("RIGHT", -2, 0)
+        -- skill in its own column, so a long name doesn't push it out
+        row.skill = UI.Text(row, "GameFontHighlightSmall", "grey", "RIGHT")
+        row.skill:SetPoint("RIGHT", row.whisper, "LEFT", -6, 0)
+        row.skill:SetWidth(46)
     end, function(row, crafter)
         local text = ns.ColoredName(crafter.guid)
         if not crafter.online then
             text = ns.Paint("grey", ns.NameOf(crafter.guid))
         end
-        row.name:SetText(text .. ns.Paint("grey", crafter.rank and ("  " .. crafter.rank) or ""))
+        row.name:SetText(text)
+        row.skill:SetText(crafter.rank and tostring(crafter.rank) or "")
         row.whisper:SetScript("OnClick", function()
             ns.OpenWhisper(ns.NameOf(crafter.guid))
         end)
@@ -203,7 +208,7 @@ local function Refresh(panel)
             end
         end
         d.title:SetText(name)
-        d.sub:SetText("Who has it, by skill. Pick a recipe to see who can make it.")
+        d.sub:SetText("Who has it, by skill")
         d.list:SetItems(crafters)
     else
         d.title:SetText("Pick a recipe")

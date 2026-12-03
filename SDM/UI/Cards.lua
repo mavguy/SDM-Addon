@@ -186,7 +186,7 @@ local welcomeCard
 function UI.ShowWelcome(join)
     local kit = ns.Board.WelcomeKit()
     if not welcomeCard then
-        welcomeCard = Card("SDMWelcomeCard", 520, 360)
+        welcomeCard = Card("SDMWelcomeCard", 520, 430)
         welcomeCard.title:SetText("Welcome to Sonic Death Monkey")
         welcomeCard.subtitle:SetText("Est. 2006 · sdmguild.com")
         local mascot = welcomeCard:CreateTexture(nil, "ARTWORK")
