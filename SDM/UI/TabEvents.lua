@@ -36,9 +36,9 @@ local function EditEvent(item)
             confirm = ("Remove \"%s\" for everyone?"):format(gig.ti),
             onClick = function()
                 -- the same click takes it out of the game's calendar
-                local result = ns.Calendar.Remove(item)
+                local result, title = ns.Calendar.Remove(item)
                 if result == "cancelled" then
-                    ns.Print("Removed in SDM. The game only lets ranks with the guild-event permission delete calendar events, so its calendar copy is now titled \"Cancelled: %s\".", gig.ti)
+                    ns.Print("Removed in SDM. The game only lets ranks with the guild-event permission delete calendar events, so its calendar copy is now titled \"%s\".", title)
                 elseif not result then
                     ns.Print("Removed in SDM. Its copy in the game's calendar is still there: only its creator, or a rank with the guild-event permission, can change it.")
                 end
@@ -80,6 +80,17 @@ local function EditEvent(item)
                 local added, why = ns.Calendar.Add(saved)
                 if added then
                     ns.Print("%s is in the game's calendar too.", ns.Paint("acid", saved.gig.ti))
+                else
+                    ns.Print("Saved in SDM, but not in the game's calendar: %s", why or "the calendar refused it.")
+                end
+            end
+        elseif item.creator == ns.MyGUID() and not ns.Events.InCalendar(item) then
+            -- it never reached the calendar (made in combat, or by an older SDM): this save puts it there
+            ns.Calendar.DoneEditing()
+            if ns.Calendar.On() and saved.gig.at > Lib.Now() then
+                local added, why = ns.Calendar.Ensure(saved)
+                if added then
+                    ns.Print("%s is in the game's calendar now.", ns.Paint("acid", saved.gig.ti))
                 else
                     ns.Print("Saved in SDM, but not in the game's calendar: %s", why or "the calendar refused it.")
                 end

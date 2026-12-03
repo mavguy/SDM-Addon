@@ -1,0 +1,12 @@
+# Tells CurseForge's automatic packaging how to zip this repository: the two
+# addon folders side by side, without the repository's own README and CREDITS.
+package-as: SDM-Addon
+
+move-folders:
+    SDM-Addon/SDM: SDM
+    SDM-Addon/LibGuildSync: LibGuildSync
+
+ignore:
+    - README.md
+    - CREDITS.md
+    - LICENSE

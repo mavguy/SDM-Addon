@@ -17,6 +17,8 @@
 --   su  sign-ups { { g = gig key, r = role, s = status, t } }
 --   ri  invites sent { { nm, g, t, w } }
 --   jt  join dates the owner's addon knows (officers) { { g, j } }
+--   jm  join dates an officer set by hand, for members whose join SDM never
+--       saw { { g, j (0: taken back), t } }; the newest change wins
 --   al  alt links officers set { { a = alt GUID, m = main GUID (a itself: a main), t } }
 --   eo  officers' changes to other members' Events { { g = Event key, t, x = 1
 --       removed, ti, at, kd, T, H, D, d } }
@@ -39,7 +41,7 @@ ns.LIMITS = {
     guid = 40, name = 48, treeName = 24, profName = 32, bio = 240, playTimes = 60,
     newsText = 60, title = 60, body = 600, welcome = 600, discord = 120, gigDesc = 240,
     where = 48, gigKey = 60,
-    news = 20, posts = 8, gigs = 8, attendance = 40, signups = 24, invites = 30, recipes = 2000, professions = 8, joinDates = 400, calendarAnswers = 40, altLinks = 300, alts = 20, eventChanges = 30,
+    news = 20, posts = 8, gigs = 8, attendance = 40, signups = 24, invites = 30, recipes = 2000, professions = 8, joinDates = 400, joinFixes = 200, calendarAnswers = 40, altLinks = 300, alts = 20, eventChanges = 30,
 }
 local LIM = ns.LIMITS
 Pack.LIMITS = { text = 64, list = LIM.recipes }
@@ -244,6 +246,16 @@ function Pack.WriteRecord(writer, guid, record)
             s:Byte(change.H or 0)
             s:Byte(change.D or 0)
             s:Str(change.d or "")
+        end
+    end)
+
+    Section(w, function(s) -- join dates set by hand (officers)
+        local list = record.jm or {}
+        s:UInt(#list)
+        for _, item in ipairs(list) do
+            s:Str(item.g)
+            s:UInt(item.j)
+            s:UInt(item.t)
         end
     end)
 
@@ -459,6 +471,17 @@ function Pack.ReadRecord(reader)
         end
     end)
 
+    ReadSection(reader, function(s)
+        local count = s:UInt()
+        if count > LIM.joinFixes then
+            error("too many join dates set by hand", 0)
+        end
+        record.jm = {}
+        for i = 1, count do
+            record.jm[i] = { g = s:Str(LIM.guid), j = s:UInt(), t = s:UInt() }
+        end
+    end)
+
     return guid, record
 end
 
@@ -669,6 +692,16 @@ function Data.CleanRecord(record, now)
             end
         end
     end
+
+    if type(record.jm) == "table" then
+        clean.jm = {}
+        for _, item in ipairs(List(record.jm, LIM.joinFixes)) do
+            local g, j, t = GUIDText(item.g), Num(item.j), Num(item.t)
+            if g and j and t and (not now or (j <= now + 300 and t <= now + 300)) then
+                clean.jm[#clean.jm + 1] = { g = g, j = j, t = t }
+            end
+        end
+    end
     return clean
 end
 
@@ -685,7 +718,7 @@ function Data.NewOwnRecord()
 end
 
 local CARRIED = { "mn", "bi", "pt", "wk" }
-local CARRIED_LISTS = { "pr", "nw", "bp", "gg", "su", "ri", "ma", "al", "eo" }
+local CARRIED_LISTS = { "pr", "nw", "bp", "gg", "su", "ri", "ma", "al", "eo", "jm" }
 
 -- A copy of our own record from someone else (a reinstall, another PC):
 -- take what ours lacks, so board posts, Events and notes are not lost.

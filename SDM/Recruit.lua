@@ -517,11 +517,13 @@ end
 -- Join dates and Age --------------------------------------------------------------------------
 
 -- When each member joined (their current membership), from the guild log or
--- chat this account saw, else from what officers' addons share.
-local joinIndex
+-- chat this account saw, else from what officers' addons share. A member who
+-- joined before SDM could see it has no date ("Join date unknown") until an
+-- officer sets one by hand.
+local joinIndex, joinFixes
 
 function Recruit.ForgetJoinIndex()
-    joinIndex = nil
+    joinIndex, joinFixes = nil, nil
 end
 
 local function JoinIndex()
@@ -544,8 +546,108 @@ local function JoinIndex()
     return joinIndex
 end
 
+-- The dates officers set by hand (jm): { [guid] = { j, t, by } }. The newest
+-- change wins; j = 0 takes a date back.
+local function JoinFixes()
+    if joinFixes then
+        return joinFixes
+    end
+    joinFixes = {}
+    for owner, record in pairs(ns.Records()) do
+        if record.jm and ns.IsOfficer(owner) then
+            for _, item in ipairs(record.jm) do
+                local known = joinFixes[item.g]
+                if not known or item.t > known.t or (item.t == known.t and owner > known.by) then
+                    joinFixes[item.g] = { j = item.j, t = item.t, by = owner }
+                end
+            end
+        end
+    end
+    return joinFixes
+end
+
+-- Did SDM see this member join (the guild log or chat, here or at an officer's)?
+function Recruit.JoinSeen(guid)
+    return guid ~= nil and JoinIndex()[guid] ~= nil
+end
+
+-- A join SDM saw always counts; a date set by hand only fills in an unknown one.
 function Recruit.JoinedAt(guid)
-    return guid and JoinIndex()[guid]
+    if not guid then
+        return nil
+    end
+    local seen = JoinIndex()[guid]
+    if seen then
+        return seen
+    end
+    local fix = JoinFixes()[guid]
+    return fix and fix.j > 0 and fix.j or nil
+end
+
+-- The officer who set this member's join date by hand; nil when SDM saw the
+-- join, or nobody set one.
+function Recruit.JoinSetBy(guid)
+    if not guid or JoinIndex()[guid] then
+        return nil
+    end
+    local fix = JoinFixes()[guid]
+    return fix and fix.j > 0 and fix.by or nil
+end
+
+Recruit.FIRST_YEAR = 2004 -- the game's first year: nobody joined before it
+
+-- An officer sets the join date of a member whose join SDM never saw (when =
+-- nil: takes a date set by hand back). Only Age and the date shown change:
+-- recruit rewards and the Fresh Monkey Board go by joins SDM saw.
+function Recruit.SetJoinDate(guid, when)
+    if not ns.IsOfficer() then
+        return false, "Only officers can set a join date."
+    end
+    if not guid or not ns.Members()[guid] then
+        return false, "They aren't in the guild."
+    end
+    if Recruit.JoinSeen(guid) then
+        return false, "SDM saw this member join, so the date is already known."
+    end
+    local now = Lib.Now()
+    if when then
+        if type(when) ~= "number" or when > now + 300 then
+            return false, "That date is in the future."
+        elseif when < ns.UTCTime(Recruit.FIRST_YEAR, 1, 1) then
+            return false, ("The year can't be before %d."):format(Recruit.FIRST_YEAR)
+        end
+    elseif not Recruit.JoinSetBy(guid) then
+        return true -- nothing to take back
+    end
+    local record = ns.MyRecord()
+    if not record then
+        return false, "You aren't in the guild yet."
+    end
+    record.jm = record.jm or {}
+    local list, members = record.jm, ns.Members()
+    -- our earlier date for them goes, and so do dates for members who have left
+    for i = #list, 1, -1 do
+        if list[i].g == guid or not members[list[i].g] then
+            table.remove(list, i)
+        end
+    end
+    while #list >= ns.LIMITS.joinFixes do
+        local oldest = 1
+        for i, item in ipairs(list) do
+            if item.t < list[oldest].t then
+                oldest = i
+            end
+        end
+        table.remove(list, oldest)
+    end
+    list[#list + 1] = { g = guid, j = when and math.min(math.floor(when), now) or 0, t = now }
+    table.sort(list, function(a, b)
+        return a.g < b.g
+    end)
+    ns.Touch(record, "J")
+    Recruit.ForgetJoinIndex()
+    ns.Fire("RecruitsChanged")
+    return true
 end
 
 -- Days in the guild, or nil when the join was before SDM could see it.

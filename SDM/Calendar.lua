@@ -66,6 +66,15 @@ function Calendar.Short(text, max)
     return ns.Clip(text or "", max or Calendar.TITLE_MAX)
 end
 
+-- The title a removed event's copy gets when this rank can't delete it. The
+-- game cuts titles at 31 characters, so the cut is tidied: it never ends in a
+-- space, an open bracket or a dangling mark ("Cancelled: Raid night (").
+function Calendar.CancelledTitle(title)
+    local text = Calendar.Short("Cancelled: " .. (title or ""))
+    text = text:gsub("[%s%(%[%{%-:,;/]+$", "")
+    return text
+end
+
 local loaded = false
 function Calendar.Load()
     if Calendar.On() and C_Calendar.OpenCalendar and not loaded then
@@ -197,12 +206,34 @@ function Calendar.Add(item)
     if not ok then
         return false, "The calendar refused the event."
     end
+    Calendar.Note(gig)
+    return true
+end
+
+-- Our record says the event is in the calendar, so everyone's addon looks for it.
+function Calendar.Note(gig)
     local extra = ns.Events.OwnExtra(gig.id, true)
-    if extra then
+    if extra and extra.cl ~= 1 then
         extra.cl = 1
         ns.Touch(ns.MyRecord(), "C")
     end
-    return true
+end
+
+-- One of our events that never reached the calendar (made in combat, refused
+-- at the time, or made by an older SDM) goes in when its creator next saves
+-- it. A copy that is already there is only noted, never doubled.
+function Calendar.Ensure(item)
+    if not Calendar.On() then
+        return false, "The game's calendar is switched off on this server."
+    end
+    if item.creator ~= ns.MyGUID() then
+        return false, "Only the event's creator can put it in the calendar."
+    end
+    if Calendar.Find(item.gig) then
+        Calendar.Note(item.gig)
+        return true
+    end
+    return Calendar.Add(item)
 end
 
 -- Changing the calendar's copy ---------------------------------------------------------------------
@@ -289,8 +320,9 @@ function Calendar.Update(item, after)
 end
 
 -- Takes an event out of the game's calendar (in the Remove click). Returns
--- "removed", "cancelled" (retitled "Cancelled: ...": this rank can't delete
--- calendar events), "none" (no copy there), or nil (it couldn't be changed).
+-- "removed", "cancelled" and the copy's new title (retitled "Cancelled: ...":
+-- this rank can't delete calendar events), "none" (no copy there), or nil (it
+-- couldn't be changed).
 function Calendar.Remove(item)
     if not Calendar.On() or not ns.Events.InCalendar(item) then
         Calendar.DoneEditing()
@@ -312,14 +344,18 @@ function Calendar.Remove(item)
     end
     -- our own copy, loaded for the Edit window: mark it cancelled
     local done
+    local title = Calendar.CancelledTitle(item.gig.ti)
     if item.creator == ns.MyGUID() and C_Calendar.UpdateEvent and Loaded(item) then
         done = pcall(function()
-            C_Calendar.EventSetTitle(Calendar.Short("Cancelled: " .. item.gig.ti))
+            C_Calendar.EventSetTitle(title)
             C_Calendar.UpdateEvent()
         end)
     end
     Calendar.DoneEditing()
-    return done and "cancelled" or nil
+    if done then
+        return "cancelled", title
+    end
+    return nil
 end
 
 -- Answering (from the click that signs up in SDM) ------------------------------------------------
@@ -417,13 +453,16 @@ local function ReadOpenEvent()
         return
     end
     local answers = {}
+    local me = ns.MyGUID()
     local count = Plain(ns.Try(C_Calendar.GetNumInvites)) or 0
     for i = 1, count do
         local invite = ns.Try(C_Calendar.EventGetInvite, i)
         local status = type(invite) == "table" and Calendar.StatusOf(invite.inviteStatus)
-        if status and #answers < ns.LIMITS.calendarAnswers then
-            local guid = Plain(invite.guid)
-            local name = Plain(invite.name)
+        local guid = status and Plain(invite.guid)
+        local name = status and Plain(invite.name)
+        -- the game always lists an event's creator (us) as confirmed: not an answer
+        local own = status and ((guid ~= nil and guid == me) or (type(name) == "string" and ns.FindMember(name) == me))
+        if status and not own and #answers < ns.LIMITS.calendarAnswers then
             answers[#answers + 1] = {
                 g = type(guid) == "string" and guid ~= "" and guid or nil,
                 n = type(name) == "string" and ns.Clip(name, ns.LIMITS.name) or nil,

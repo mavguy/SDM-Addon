@@ -254,6 +254,22 @@ local function Build(panel)
     p.age = UI.Text(p, "GameFontHighlightSmall", "muted")
     p.age:SetPoint("TOPLEFT", p.sub, "BOTTOMLEFT", 0, -3)
     p.age:SetWidth(258)
+    -- officers click the line to set the join date of a member whose join SDM never saw
+    p.ageClick = CreateFrame("Button", nil, p)
+    p.ageClick:SetAllPoints(p.age)
+    p.ageClick:SetScript("OnClick", function(self)
+        if self.guid then
+            UI.SetJoinDate(self.guid)
+        end
+    end)
+    p.ageClick:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Join date", 1, 1, 1)
+        GameTooltip:AddLine("SDM didn't see this member join. Click to set the date they joined Sonic Death Monkey (officers only).", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    p.ageClick:SetScript("OnLeave", GameTooltip_Hide)
+    p.ageClick:Hide()
     p.mainLine = UI.Text(p, "GameFontHighlightSmall", "white")
     p.mainLine:SetPoint("TOPLEFT", p.age, "BOTTOMLEFT", 0, -3)
     p.mainLine:SetWidth(258)
@@ -327,6 +343,51 @@ local function Build(panel)
     p.specPick:SetPoint("BOTTOMRIGHT", -6, 8)
 end
 
+local MONTHS = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
+
+-- Officers set (or change, or clear) the join date of a member whose join SDM
+-- never saw: most members who were in the guild before SDM was.
+function UI.SetJoinDate(guid)
+    local member = guid and ns.Members()[guid]
+    if not member or not ns.IsOfficer() or ns.Recruit.JoinSeen(guid) then
+        return
+    end
+    local current = ns.Recruit.JoinedAt(guid)
+    local clock = ns.Clock(current or Lib.Now())
+    local months = {}
+    for i, name in ipairs(MONTHS) do
+        months[i] = { i, name }
+    end
+    local options = { ok = "Save", width = 340 }
+    if current then
+        options.extra = {
+            label = "Clear date",
+            onClick = function()
+                return ns.Recruit.SetJoinDate(guid, nil)
+            end,
+        }
+    end
+    return UI.Dialog("Join date: " .. (member.n or "?"), {
+        { key = "month", label = "Month", kind = "choice", options = months, default = clock.month, width = 130 },
+        { key = "day", label = "Day", kind = "number", width = 50, max = 2, default = clock.day },
+        { key = "year", label = "Year", kind = "number", width = 60, max = 4, default = clock.year, hint = "The day they joined SDM" },
+    }, function(values)
+        local year, month, day = values.year, values.month, values.day
+        if not year or year ~= math.floor(year) or year < ns.Recruit.FIRST_YEAR or year > 9999 then
+            return false, ("Type the year, %d or later."):format(ns.Recruit.FIRST_YEAR)
+        end
+        if not day or day ~= math.floor(day) or day < 1 or day > ns.DaysInMonth(year, month) then
+            return false, ("%s %d has no day %s."):format(MONTHS[month], year, tostring(values.day or "?"))
+        end
+        local now = Lib.Now()
+        if ns.MakeTime(year, month, day, 0, 0) > now then
+            return false, "That date is in the future."
+        end
+        -- noon, so the day reads the same on every member's clock
+        return ns.Recruit.SetJoinDate(guid, math.min(ns.MakeTime(year, month, day, 12, 0), now))
+    end, options)
+end
+
 local function ShowProfile(panel, guid)
     local p = panel.profile
     local member = guid and ns.Members()[guid]
@@ -334,6 +395,7 @@ local function ShowProfile(panel, guid)
     p.gearView:SetShown(p.view == "gear")
     p.showProfile:SetSelected(p.view ~= "gear")
     p.showGear:SetSelected(p.view == "gear")
+    p.ageClick:Hide()
     if not member then
         p.name:SetText("Pick a member")
         for _, part in ipairs({ p.sub, p.age, p.mainLine, p.spec, p.ilvl, p.prof, p.notes }) do
@@ -347,8 +409,21 @@ local function ShowProfile(panel, guid)
     p.sub:SetText(("Level %s %s · %s"):format(member.l or "?", ClassName(member.c), member.rk or ""))
     local seen = member.on and ns.Paint("acid", "Online") or (member.lo and ("Seen " .. ns.SeenText(false, member.lo)) or "Offline")
     local joined = ns.Recruit.JoinedAt(guid)
-    local age = joined and (" · In SDM %d days (joined %s)"):format(ns.Days(Lib.Now() - joined), ns.FormatDay(joined)) or " · Join date unknown"
+    local setBy = ns.Recruit.JoinSetBy(guid)
+    local age
+    if joined then
+        age = (" · In SDM %d days (joined %s%s)"):format(ns.Days(Lib.Now() - joined), ns.FormatDate(joined), setBy and (", set by " .. ns.NameOf(setBy)) or "")
+    else
+        age = " · Join date unknown"
+    end
+    -- a date SDM didn't see is the officers' to set or change
+    local canSet = ns.IsOfficer() and not ns.Recruit.JoinSeen(guid)
+    if canSet then
+        age = age .. " · " .. ns.Paint("gold", joined and "[change]" or "[set date]")
+    end
     p.age:SetText(seen .. age)
+    p.ageClick.guid = guid
+    p.ageClick:SetShown(canSet)
 
     local main = ns.MainOf(guid)
     local lines = {}

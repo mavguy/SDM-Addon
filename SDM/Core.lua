@@ -221,6 +221,12 @@ function ns.FormatDay(timestamp)
     return (text:gsub(" 0(%d)", " %1"))
 end
 
+-- "5 Dec 2019" (join dates can be years back)
+function ns.FormatDate(timestamp)
+    local text = date("!%d %b %Y", timestamp + ns.TimeOffset(timestamp))
+    return (text:gsub("^0", ""))
+end
+
 -- "Fri 5 Dec, 8:30 PM"
 function ns.When(timestamp)
     if type(timestamp) ~= "number" then

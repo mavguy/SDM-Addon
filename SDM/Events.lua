@@ -198,7 +198,8 @@ function Events.Lineup(item)
     local extra = Events.Extra(item)
     for _, answer in ipairs(extra and extra.cv or {}) do
         local guid = (answer.g and members[answer.g] and answer.g) or (answer.n and ns.FindMember(answer.n))
-        if guid and not signed[guid] then
+        -- (not the creator: the game's calendar always lists them as confirmed)
+        if guid and guid ~= item.creator and not signed[guid] then
             signed[guid] = true
             table.insert(lineup.calendar, { guid = guid, status = answer.s })
         end
