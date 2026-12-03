@@ -346,7 +346,7 @@ local function AddMenus()
         return
     end
     local function Extend(owner, root, context)
-        if not ns.CanInviteNow() or type(context) ~= "table" then
+        if ns.outside or not ns.CanInviteNow() or type(context) ~= "table" then
             return
         end
         local name = context.name and Plain(context.name)

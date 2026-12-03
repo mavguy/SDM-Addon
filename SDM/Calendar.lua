@@ -1,9 +1,16 @@
 -- Calendar.lua: SDM events in the game's calendar, as guild sign-up events,
 -- with the answers kept in step both ways.
---   * Saving a new event puts it in the calendar too, when the creator's rank
---     has "Edit guild events". Their record notes it (gx), so everyone's addon
---     looks for it. Editing or removing the event changes the calendar's copy
---     in the same click.
+--   * Saving a new event puts it in the calendar too (any guild member can
+--     make a guild sign-up event). Their record notes it (gx), so everyone's
+--     addon looks for it.
+--   * Editing changes the calendar's copy in the Save click. The game only
+--     takes changes to an event it has loaded, which takes a moment, so the
+--     copy is loaded when the Edit window opens (Calendar.Preload).
+--   * Removing: the game only lets ranks with the guild-event permission
+--     (CanEditGuildEvent) delete calendar events, even their own. Anyone else's
+--     copy is retitled "Cancelled: ..." instead.
+-- Checked in the WoW: Forever client on 2026-12-03 (create, edit after
+-- loading, "You don't have permission" on delete without the rank).
 --   * Signing up in SDM answers the calendar event too, in the same click (the
 --     game only lets a click change the calendar).
 --   * Answering in the calendar changes the SDM sign-up to match (each
@@ -41,9 +48,18 @@ function Calendar.On()
     return true
 end
 
--- May this character make guild events? (Guild Control's "Edit guild events".)
+-- May this character make guild sign-up events? Any guild member can.
 function Calendar.CanCreate()
-    return Plain(ns.Try(IsInGuild)) == true and Plain(ns.Try(CanEditGuildEvent)) == true
+    if Plain(ns.Try(IsInGuild)) ~= true then
+        return false
+    end
+    return not C_Calendar.CanAddEvent or Plain(ns.Try(C_Calendar.CanAddEvent)) ~= false
+end
+
+-- May this character delete guild events from the calendar? Only ranks with
+-- the guild-event permission.
+function Calendar.CanDelete()
+    return Plain(ns.Try(CanEditGuildEvent)) == true
 end
 
 function Calendar.Short(text, max)
@@ -94,13 +110,17 @@ function Calendar.EventTime(event)
 end
 
 -- The calendar event of an SDM event: { event, offset, day, index } or nil.
-function Calendar.Find(gig)
-    local title = Calendar.Short(gig.ti)
+-- key: the event's key, for one of our own whose copy lags behind an edit
+-- (state.calCopy remembers what the copy still says).
+function Calendar.Find(gig, key)
+    local known = key and ns.state.calCopy[key]
+    local title = known and known.ti or Calendar.Short(gig.ti)
+    local when = known and known.at or gig.at
     local found
     ForEachEvent(function(event, offset, day, index)
         if GUILD_TYPES[Plain(event.calendarType) or ""] and Plain(event.title) == title then
             local at = Calendar.EventTime(event)
-            if at and math.abs(at - gig.at) <= 120 then
+            if at and math.abs(at - when) <= 120 then
                 found = { event = event, offset = offset, day = day, index = index }
                 return true
             end
@@ -156,9 +176,6 @@ function Calendar.Add(item)
         return false, "Only the event's creator can put it in the calendar."
     end
     if not Calendar.CanCreate() then
-        return false, "Your rank can't make guild events in the calendar."
-    end
-    if C_Calendar.CanAddEvent and ns.Try(C_Calendar.CanAddEvent) == false then
         return false, "The calendar can't take a new event right now."
     end
     local gig = item.gig
@@ -188,32 +205,67 @@ function Calendar.Add(item)
     return true
 end
 
--- The event's calendar copy, opened for changes (in the click), or nil.
-local function OpenForChange(gig)
-    local found = Calendar.Find(gig)
+-- Changing the calendar's copy ---------------------------------------------------------------------
+
+-- The game's calendar only takes changes to the event it has loaded
+-- (C_Calendar.OpenEvent, which answers a moment later), so the copy is loaded
+-- when the Edit window opens and changed when Save or Remove is clicked.
+Calendar.editing = nil -- { key, title, at }: the copy being loaded for the Edit window
+
+function Calendar.Preload(item)
+    Calendar.editing = nil
+    if not Calendar.On() or not ns.Events.InCalendar(item) or item.creator ~= ns.MyGUID() or InCombatLockdown() then
+        return false
+    end
+    local found = Calendar.Find(item.gig, item.key)
     if not found or not C_Calendar.OpenEvent then
-        return nil
+        return false
     end
-    local ok, opened = pcall(C_Calendar.OpenEvent, found.offset, found.day, found.index)
-    if not ok or opened == false then
-        return nil
-    end
-    if C_Calendar.EventCanEdit and Plain(ns.Try(C_Calendar.EventCanEdit)) == false then
-        ns.Try(C_Calendar.CloseEvent)
-        return nil
-    end
-    return found
+    -- what the copy says now, to tell it apart once loaded and to find it
+    -- again if this edit doesn't reach it
+    Calendar.editing = { key = item.key, title = Plain(found.event.title), eventAt = Calendar.EventTime(found.event), at = GetTime() }
+    ns.Try(C_Calendar.OpenEvent, found.offset, found.day, found.index)
+    return true
 end
 
--- Changes the calendar's copy of an edited event: before (the event as it
--- was), after (its new fields). In the Save click. Returns true when done or
--- when there is no copy.
-function Calendar.Update(item, before, after)
-    if not Calendar.On() or not ns.Events.InCalendar(item) or InCombatLockdown() or not C_Calendar.UpdateEvent then
+function Calendar.DoneEditing()
+    if Calendar.editing then
+        Calendar.editing = nil
+        ns.Try(C_Calendar.CloseEvent)
+    end
+end
+
+-- Is the copy of this event loaded and ours to change?
+local function Loaded(item)
+    local editing = Calendar.editing
+    if not editing or editing.key ~= item.key or not C_Calendar.GetEventInfo then
+        return false
+    end
+    local info = ns.Try(C_Calendar.GetEventInfo)
+    if type(info) ~= "table" or Plain(info.title) ~= editing.title then
+        return false
+    end
+    return not C_Calendar.EventCanEdit or Plain(ns.Try(C_Calendar.EventCanEdit)) ~= false
+end
+
+-- Changes the calendar's copy of an edited event to its new fields (in the
+-- Save click). Returns true when done or when there is no copy of ours.
+function Calendar.Update(item, after)
+    if not Calendar.On() or not ns.Events.InCalendar(item) or item.creator ~= ns.MyGUID() then
+        Calendar.DoneEditing()
         return true
     end
-    if not OpenForChange(before) then
+    local editing = Calendar.editing
+    local function Lagging()
+        -- the copy still says what it said: remembered, so the next Edit finds it
+        if editing and editing.key == item.key and not ns.state.calCopy[item.key] then
+            ns.state.calCopy[item.key] = { ti = editing.title, at = editing.eventAt or after.at }
+        end
+        Calendar.DoneEditing()
         return false
+    end
+    if InCombatLockdown() or not C_Calendar.UpdateEvent or not Loaded(item) then
+        return Lagging()
     end
     local realm = date("!*t", after.at + ns.ServerOffset())
     local ok = pcall(function()
@@ -228,30 +280,46 @@ function Calendar.Update(item, before, after)
         C_Calendar.EventSetTime(realm.hour, realm.min)
         C_Calendar.UpdateEvent()
     end)
-    ns.Try(C_Calendar.CloseEvent)
-    return ok
+    if not ok then
+        return Lagging()
+    end
+    ns.state.calCopy[item.key] = nil
+    Calendar.DoneEditing()
+    return true
 end
 
--- Removes the calendar's copy of an event (in the Remove click).
+-- Takes an event out of the game's calendar (in the Remove click). Returns
+-- "removed", "cancelled" (retitled "Cancelled: ...": this rank can't delete
+-- calendar events), "none" (no copy there), or nil (it couldn't be changed).
 function Calendar.Remove(item)
-    if not Calendar.On() or not ns.Events.InCalendar(item) or InCombatLockdown() then
-        return true
+    if not Calendar.On() or not ns.Events.InCalendar(item) then
+        Calendar.DoneEditing()
+        return "none"
     end
-    local found = Calendar.Find(item.gig)
+    local found = not InCombatLockdown() and Calendar.Find(item.gig, item.key)
+    ns.state.calCopy[item.key] = nil
     if not found then
-        return true
+        Calendar.DoneEditing()
+        return (not InCombatLockdown()) and "none" or nil
     end
-    if C_Calendar.ContextMenuEventCanRemove
-        and Plain(ns.Try(C_Calendar.ContextMenuEventCanRemove, found.offset, found.day, found.index)) == false then
-        return false
-    end
-    if C_Calendar.ContextMenuSelectEvent and C_Calendar.ContextMenuEventRemove then
-        return (pcall(function()
+    if Calendar.CanDelete() and C_Calendar.ContextMenuSelectEvent and C_Calendar.ContextMenuEventRemove then
+        Calendar.DoneEditing()
+        local ok = pcall(function()
             C_Calendar.ContextMenuSelectEvent(found.offset, found.day, found.index)
             C_Calendar.ContextMenuEventRemove()
-        end))
+        end)
+        return ok and "removed" or nil
     end
-    return false
+    -- our own copy, loaded for the Edit window: mark it cancelled
+    local done
+    if item.creator == ns.MyGUID() and C_Calendar.UpdateEvent and Loaded(item) then
+        done = pcall(function()
+            C_Calendar.EventSetTitle(Calendar.Short("Cancelled: " .. item.gig.ti))
+            C_Calendar.UpdateEvent()
+        end)
+    end
+    Calendar.DoneEditing()
+    return done and "cancelled" or nil
 end
 
 -- Answering (from the click that signs up in SDM) ------------------------------------------------
@@ -266,7 +334,8 @@ local CONTEXT = {
 -- status: ns.STATUS value, or nil to take the sign-up back. Returns true when
 -- the calendar was answered (or the event isn't in it).
 function Calendar.Answer(item, status)
-    if not ns.Events.InCalendar(item) then
+    -- the creator of a calendar event is always "confirmed" there
+    if not ns.Events.InCalendar(item) or item.creator == ns.MyGUID() then
         return true
     end
     if InCombatLockdown() then
@@ -302,7 +371,8 @@ function Calendar.SyncMine()
     local now = Lib.Now()
     for _, item in ipairs(ns.Events.All()) do
         local gig = item.gig
-        if not gig.cx and gig.at > now - 3 * 3600 and ns.Events.InCalendar(item) then
+        -- (not our own events: the calendar always shows their creator as confirmed)
+        if not gig.cx and gig.at > now - 3 * 3600 and ns.Events.InCalendar(item) and item.creator ~= ns.MyGUID() then
             local found = Calendar.Find(gig)
             if found then
                 -- SDM has no "can't" any more: declining there takes the SDM sign-up back
@@ -327,9 +397,11 @@ function Calendar.SyncMine()
             end
         end
     end
-    for key in pairs(ns.state.calSync) do
-        if not ns.Events.Find(key) then
-            ns.state.calSync[key] = nil
+    for _, kept in ipairs({ ns.state.calSync, ns.state.calCopy }) do
+        for key in pairs(kept) do
+            if not ns.Events.Find(key) then
+                kept[key] = nil
+            end
         end
     end
 end
@@ -368,7 +440,10 @@ local function ReadOpenEvent()
 end
 
 function Calendar.ReadAnswers()
-    if not Calendar.On() or reading or InCombatLockdown() or (CalendarFrame and CalendarFrame:IsShown()) then
+    if Calendar.editing and GetTime() - Calendar.editing.at > 300 then
+        Calendar.editing = nil -- an Edit window left open
+    end
+    if not Calendar.On() or reading or Calendar.editing or InCombatLockdown() or (CalendarFrame and CalendarFrame:IsShown()) then
         return
     end
     local now = GetTime()

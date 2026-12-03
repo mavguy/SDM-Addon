@@ -19,7 +19,7 @@ ns.RosterColumns = RosterColumns
 -- our columns, left to right: { width, justify }
 local COLUMNS = {
     { key = "sdm", label = "SDM", width = 26, justify = "CENTER" },
-    { key = "spec", label = "Spec", width = 66, justify = "LEFT" },
+    { key = "spec", label = "Spec", width = 80, justify = "LEFT" },
     { key = "age", label = "Age", width = 32, justify = "RIGHT" },
     { key = "fp", label = "FP", width = 28, justify = "RIGHT" },
 }

@@ -2,6 +2,9 @@
 
 A custom guild addon for Sonic Death Monkey on World of Warcraft: Forever ([sdmguild.com](https://www.sdmguild.com)).
 
+SDM only works for characters in **<Sonic Death Monkey>**. On a character in another guild, or in none, it stays
+switched off: nothing is tracked, shared or shown, and `/sdm` says why.
+
 ## Install
 
 SDM is two addon folders, and the game needs both:
@@ -10,6 +13,11 @@ SDM is two addon folders, and the game needs both:
 |---|---|
 | `SDM` | The Sonic Death Monkey addon |
 | `LibGuildSync` | The sync library SDM runs on (MIT, by Nedyar, unchanged) |
+
+### CurseForge (coming soon)
+
+SDM is being submitted to CurseForge. Once it's approved, you'll be able to install and update it from the
+CurseForge app, and the link will be added here. Until then, use one of the two ways below.
 
 ### By hand
 
@@ -44,6 +52,7 @@ Get-ChildItem $wow -Directory | Where-Object Name -in "SDM", "LibGuildSync"
 
 Do the same again, replacing both folders, then `/reload` in game (or restart it). Your settings and
 the guild's data are kept: they live in the game's `WTF` folder, not in the addon folders.
+(Coming soon: one-click updates from the CurseForge app, once SDM is approved there.)
 
 SDM tells you when you're behind. Addons can't reach the internet, so the news travels through the
 guild: when an officer (or two or more members) runs a newer SDM than yours, you get one chat line

@@ -717,5 +717,5 @@ end
 
 -- Ready to announce once the guild and roster are known (Main.lua).
 function ns.Sync.OwnReady()
-    return ns.ready == true
+    return ns.ready == true and not ns.outside
 end

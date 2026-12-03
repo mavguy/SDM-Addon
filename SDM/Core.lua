@@ -259,8 +259,26 @@ function ns.SeenText(online, lastOnline, short)
     return ("%d day%s ago"):format(days, days == 1 and "" or "s")
 end
 
+-- SDM is Sonic Death Monkey's addon: it only works for characters in the
+-- guild. On any other character (another guild, or none) it stays switched
+-- off: nothing is tracked, shared or shown (ns.outside, set in Main.lua).
+ns.HOME_GUILD = "Sonic Death Monkey"
+
+-- Is this character in the guild? nil while the game hasn't said yet.
+function ns.InHomeGuild()
+    local name = Lib.Plain((ns.Try(GetGuildInfo, "player")))
+    if type(name) == "string" and name ~= "" then
+        return strtrim(name):lower() == ns.HOME_GUILD:lower()
+    end
+    if Lib.Plain(ns.Try(IsInGuild)) == false then
+        return false
+    end
+    return nil
+end
+
 -- Game events: several parts can listen to one event; an unknown event (a
--- client without it) is skipped instead of raising.
+-- client without it) is skipped instead of raising. Nothing listens while
+-- the character is outside the guild.
 local eventFrame = CreateFrame("Frame")
 local gameHandlers = {}
 function ns.OnGameEvent(event, handler)
@@ -271,6 +289,9 @@ function ns.OnGameEvent(event, handler)
     table.insert(gameHandlers[event], handler)
 end
 eventFrame:SetScript("OnEvent", function(_, event, ...)
+    if ns.outside then
+        return
+    end
     for _, handler in ipairs(gameHandlers[event] or {}) do
         Lib.SafeCall(handler, ...)
     end
@@ -309,6 +330,7 @@ local STATE = {
     characters = {},  -- [GUID] = name: this account's characters that have run SDM
     lastRole = {},    -- [character GUID] = the role last signed up as (1-3)
     claimsSeen = {},  -- ["alt>main"] = true: a main's link to this character, already answered
+    calCopy = {},     -- [Event key] = { ti, at }: our event's copy in the game's calendar, while it lags behind an edit
     newestSeen = nil, -- the newest SDM version seen in the guild, while it is newer than this one
     recipeItems = {}, -- [recipe ID] = item it makes (0: none), for item tooltips
     lastRun = nil,    -- the last group's unguilded players, for /sdm scout

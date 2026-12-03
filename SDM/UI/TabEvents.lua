@@ -24,14 +24,6 @@ local function KindOptions()
     return options
 end
 
-local function Copy(gig)
-    local copy = {}
-    for key, value in pairs(gig) do
-        copy[key] = value
-    end
-    return copy
-end
-
 -- New event (item nil), or edit one.
 local function EditEvent(item)
     local gig = item and item.gig
@@ -43,13 +35,21 @@ local function EditEvent(item)
             label = "Remove event",
             confirm = ("Remove \"%s\" for everyone?"):format(gig.ti),
             onClick = function()
-                -- the same click removes the game's calendar copy
-                if not ns.Calendar.Remove(item) then
-                    ns.Print("Removed in SDM. Remove it from the game's calendar too.")
+                -- the same click takes it out of the game's calendar
+                local result = ns.Calendar.Remove(item)
+                if result == "cancelled" then
+                    ns.Print("Removed in SDM. The game only lets ranks with the guild-event permission delete calendar events, so its calendar copy is now titled \"Cancelled: %s\".", gig.ti)
+                elseif not result then
+                    ns.Print("Removed in SDM. Its copy in the game's calendar is still there: only its creator, or a rank with the guild-event permission, can change it.")
                 end
                 return Events.Remove(item.key)
             end,
         }
+    end
+    -- the game's calendar copy is loaded now, to be changed when Save is clicked
+    if item then
+        ns.Calendar.Preload(item)
+        options.onCancel = ns.Calendar.DoneEditing
     end
     UI.Dialog(item and "Edit event" or "New event", {
         { key = "title", label = "Title", width = 330, max = ns.LIMITS.title, default = gig and gig.ti },
@@ -65,22 +65,27 @@ local function EditEvent(item)
         if not item and at < Lib.Now() - 3600 then
             return false, "That time has already passed."
         end
-        local before = item and Copy(gig)
         local ok, key = Events.Save(item and item.key, { title = values.title, at = at, kind = values.kind, T = values.T, H = values.H, D = values.D, desc = values.desc })
         if not ok then
             return false, key
         end
         local saved = Events.Find(key)
         if not saved then
+            ns.Calendar.DoneEditing()
             return true
         end
         -- the same click puts a new event in the game's calendar, or changes its copy there
         if not item then
-            if ns.Calendar.On() and ns.Calendar.CanCreate() and ns.Calendar.Add(saved) then
-                ns.Print("%s is in the game's calendar too.", ns.Paint("acid", saved.gig.ti))
+            if ns.Calendar.On() then
+                local added, why = ns.Calendar.Add(saved)
+                if added then
+                    ns.Print("%s is in the game's calendar too.", ns.Paint("acid", saved.gig.ti))
+                else
+                    ns.Print("Saved in SDM, but not in the game's calendar: %s", why or "the calendar refused it.")
+                end
             end
-        elseif not ns.Calendar.Update(saved, before, saved.gig) then
-            ns.Print("Saved in SDM. Change it in the game's calendar too.")
+        elseif not ns.Calendar.Update(item, saved.gig) then
+            ns.Print("Saved in SDM. Its copy in the game's calendar wasn't changed: open Edit and save again, or change it there.")
         end
         UI.ShowEvent(key)
         return true

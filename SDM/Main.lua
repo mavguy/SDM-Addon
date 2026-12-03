@@ -3,9 +3,40 @@ local ADDON_NAME, ns = ...
 local Lib = LibGuildSync
 local F = ns.F
 
+-- SDM only works for characters in Sonic Death Monkey. Sync and everything
+-- built on it start once the game says this character is in the guild; on
+-- any other character SDM stays switched off (ns.outside), and it switches
+-- off again if the character leaves.
+local started = false
+local function CheckGuild()
+    local home = ns.InHomeGuild()
+    if home == nil then
+        return -- the game hasn't said yet
+    end
+    if home then
+        ns.outside = false
+        if not started then
+            started = true
+            Lib.Start(ns)
+            Lib.Start(F)
+            ns.Try(ns.UI.CreateMinimapButton)
+        end
+    elseif ns.outside ~= true then
+        ns.outside = true
+        ns.UI.Hide()
+    end
+    ns.Try(ns.UI.UpdateMinimapButton)
+end
+ns.CheckGuild = CheckGuild
+
+local function NotInGuild()
+    ns.Print("SDM is for members of <%s>. This character isn't in the guild, so SDM is switched off for it.", ns.HOME_GUILD)
+end
+
 -- Our records are stamped and announced once the guild roster is known.
 local function Ready()
-    if not ns.Roster.ready or not ns.Roster.guildKey then
+    CheckGuild()
+    if ns.outside ~= false or not ns.Roster.ready or not ns.Roster.guildKey then
         return
     end
     local record = ns.Data.GetOwnRecord(true)
@@ -35,7 +66,7 @@ end)
 ns.OnGameEvent("GUILD_RANKS_UPDATE", ns.ForgetRankFlags)
 
 local events = CreateFrame("Frame")
-ns.RegisterEvents(events, "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT")
+ns.RegisterEvents(events, "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE")
 events:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" and name == ADDON_NAME then
         ns.LoadSettings()
@@ -43,12 +74,20 @@ events:SetScript("OnEvent", function(_, event, name)
         F.Data.Load()
     elseif event == "PLAYER_LOGIN" then
         ns.loginServerTime = Lib.Now()
-        Lib.Start(ns)
-        Lib.Start(F)
-        ns.Try(ns.UI.CreateMinimapButton)
+        CheckGuild()
+        -- the game can take a moment to say which guild this is
+        for _, delay in ipairs({ 2, 5, 10, 20, 40 }) do
+            C_Timer.After(delay, CheckGuild)
+        end
+    elseif event == "PLAYER_GUILD_UPDATE" or event == "GUILD_ROSTER_UPDATE" then
+        if event == "PLAYER_GUILD_UPDATE" or ns.outside ~= false then
+            CheckGuild()
+        end
     elseif event == "PLAYER_LOGOUT" then
         -- the export reads the records, so it comes before they are packed
-        ns.Try(ns.Export.Write)
+        if started and not ns.outside then
+            ns.Try(ns.Export.Write)
+        end
         ns.Data.PackForSave(ns.db)
         F.Data.PackForSave(F.db)
     end
@@ -89,6 +128,11 @@ end
 
 SLASH_SDM1 = "/sdm"
 SlashCmdList.SDM = function(text)
+    CheckGuild()
+    if ns.outside ~= false then
+        NotInGuild()
+        return
+    end
     local command = strtrim((text or ""):lower())
     if command == "" then
         ns.UI.Toggle()

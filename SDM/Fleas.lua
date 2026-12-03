@@ -181,7 +181,7 @@ function Data.AdoptOwn(own, record)
 end
 
 function F.Sync.OwnReady()
-    return ns.ready == true
+    return ns.ready == true and not ns.outside
 end
 
 -- Reading the ledger -------------------------------------------------------------------------

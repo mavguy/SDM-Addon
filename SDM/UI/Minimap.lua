@@ -38,7 +38,7 @@ function UI.CreateMinimapButton()
     if button or not Minimap then
         return
     end
-    button = CreateFrame("Button", "SDMMinimapButton", Minimap)
+    button = CreateFrame("Button", "SDM", Minimap)
     button:SetSize(31, 31)
     button:SetFrameStrata("MEDIUM")
     button:SetFrameLevel(8)
@@ -89,6 +89,6 @@ end
 
 function UI.UpdateMinimapButton()
     if button then
-        button:SetShown(not ns.settings.minimap.hide)
+        button:SetShown(not ns.settings.minimap.hide and not ns.outside)
     end
 end

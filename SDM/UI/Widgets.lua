@@ -713,7 +713,7 @@ function UI.Dialog(title, fields, onAccept, options)
                 local again = extra
                 UI.Dialog(extra.confirm, {}, function()
                     return again.onClick()
-                end, { ok = extra.label })
+                end, { ok = extra.label, onCancel = options.onCancel })
             else
                 local ok, err = extra.onClick()
                 if ok == false then

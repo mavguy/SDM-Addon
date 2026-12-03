@@ -132,7 +132,17 @@ local function Build()
     frame:Hide()
 end
 
+function UI.Hide()
+    if frame then
+        frame:Hide()
+    end
+end
+
 function UI.Show(id)
+    -- only for characters in the guild (Main.lua)
+    if ns.outside ~= false then
+        return
+    end
     if not frame then
         Build()
     end
