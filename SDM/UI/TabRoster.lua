@@ -233,9 +233,9 @@ local function Build(panel)
     p:SetPoint("BOTTOMRIGHT", 0, 0)
     panel.profile = p
     p.view = "profile"
-    p.name = UI.Text(p, "GameFontNormalLarge")
-    p.name:SetPoint("TOPLEFT", 10, -10)
-    p.name:SetWidth(150)
+    p.name = UI.Text(p, "GameFontNormalMed3")
+    p.name:SetPoint("TOPLEFT", 10, -11)
+    p.name:SetWidth(158)
     p.name:SetWordWrap(false)
     p.showProfile = UI.FlatButton(p, "Profile", 54, 18, function()
         p.view = "profile"
@@ -367,7 +367,7 @@ local function ShowProfile(panel, guid)
     if ns.IsMain(main) and ns.IsMemberPlus(main) then
         lines[#lines + 1] = ns.Paint("acid", ("%d Flea Points"):format(ns.Fleas.Balance(main)))
     end
-    p.mainLine:SetText(table.concat(lines, "   "))
+    p.mainLine:SetText(table.concat(lines, "\n"))
 
     local hasTalents = record and record.tp
     local color = ns.ClassColor(member.c)

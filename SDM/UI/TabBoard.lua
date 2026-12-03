@@ -200,7 +200,8 @@ local function Refresh(panel)
     panel.showPosts:SetSelected(not initiates)
     panel.showInitiates:SetSelected(initiates)
     panel.list:SetShown(not initiates)
-    panel.detail:SetShown(not initiates)
+    -- the reading pane only when there is a post to read
+    panel.detail:SetShown(not initiates and #ns.Board.Posts() > 0)
     panel.initiates:SetShown(initiates)
     panel.icolumns:SetShown(initiates)
     if officer then
