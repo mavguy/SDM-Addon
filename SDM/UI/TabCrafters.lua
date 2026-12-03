@@ -1,0 +1,215 @@
+-- UI/TabCrafters.lua: the crafter directory: what SDM can make, and who.
+--   * The profession dropdown shows that profession's recipes.
+--   * Each recipe's name is in the colour of the item it makes (poor to
+--     legendary), with the level needed to use that item.
+--   * "Usable" keeps only what the character you're on can use: its level,
+--     and the armour and weapons its class can wear and wield.
+--   * Pick a recipe to see who can make it, and whisper them.
+local _, ns = ...
+local UI = ns.UI
+
+-- the game's item quality colours
+local QUALITY = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff" }
+
+local COLUMNS = {
+    { key = "name", label = "Recipe", x = 4, w = 232 },
+    { key = "level", label = "Req. level", x = 240, w = 64, justify = "RIGHT" },
+    { key = "crafters", label = "Crafters", x = 312, w = 62, justify = "RIGHT" },
+}
+
+local function ProfessionOptions()
+    local options = { { 0, "All professions" } }
+    for _, prof in ipairs(ns.Crafters.Professions()) do
+        options[#options + 1] = { prof.sl, ("%s (%d)"):format(prof.nm, prof.crafters) }
+    end
+    return options
+end
+
+local function Colored(item)
+    local color = item.quality and QUALITY[item.quality] or (item.itemID and "ffffff" or "ceb579")
+    return ("|cff%s%s|r"):format(color, item.name)
+end
+
+local function Build(panel)
+    local header = UI.Header(panel, "Crafters")
+    header:SetPoint("TOPLEFT", 4, -2)
+    panel.search = UI.Search(panel, 160, "Search recipes", function()
+        ns.Debounce("CrafterSearch", 0.25, UI.Refresh)
+    end)
+    panel.search:SetPoint("LEFT", header, "RIGHT", 20, 0)
+    panel.prof = 0
+    panel.profButton = UI.Choice(panel, 180, ProfessionOptions(), function()
+        return panel.prof
+    end, function(value)
+        panel.prof = value
+        panel.selected = nil
+        UI.Refresh()
+    end)
+    panel.profButton:SetPoint("LEFT", panel.search, "RIGHT", 12, 0)
+    panel.usable = false
+    panel.usableCheck = UI.Check(panel, "Usable", function()
+        return panel.usable
+    end, function(value)
+        panel.usable = value
+        UI.Refresh()
+    end)
+    panel.usableCheck:SetPoint("LEFT", panel.profButton, "RIGHT", 10, 0)
+    panel.usableCheck:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Usable", 1, 1, 1)
+        GameTooltip:AddLine("Only what this character can use now: its level, and the armour and weapons its class can wear and wield.", nil, nil, nil, true)
+        GameTooltip:Show()
+    end)
+    panel.usableCheck:SetScript("OnLeave", GameTooltip_Hide)
+    local note = UI.Text(panel, "GameFontHighlightSmall", "muted")
+    note:SetPoint("TOPLEFT", 4, -30)
+    note:SetText("Recipes are shared once each crafter opens their profession window with SDM installed.")
+
+    panel.sort = { key = "name", desc = false }
+    panel.columns = UI.ColumnHeaders(panel, COLUMNS, panel.sort, function(key)
+        if panel.sort.key == key then
+            panel.sort.desc = not panel.sort.desc
+        else
+            panel.sort.key, panel.sort.desc = key, key ~= "name"
+        end
+        panel.columns:Refresh()
+        UI.Refresh()
+    end)
+    panel.columns:SetPoint("TOPLEFT", 0, -48)
+    panel.columns:SetWidth(380)
+
+    panel.list = UI.List(panel, 24, function(row)
+        row.name = UI.Text(row, "GameFontHighlight")
+        row.name:SetPoint("LEFT", COLUMNS[1].x, 0)
+        row.name:SetWidth(COLUMNS[1].w)
+        row.name:SetWordWrap(false)
+        row.level = UI.Text(row, "GameFontHighlightSmall", "white", "RIGHT")
+        row.level:SetPoint("LEFT", COLUMNS[2].x, 0)
+        row.level:SetWidth(COLUMNS[2].w)
+        row.who = UI.Text(row, "GameFontHighlightSmall", "grey", "RIGHT")
+        row.who:SetPoint("LEFT", COLUMNS[3].x, 0)
+        row.who:SetWidth(COLUMNS[3].w)
+        row.who:SetWordWrap(false)
+        row:SetScript("OnClick", function(self)
+            panel.selected = self.item
+            UI.Refresh()
+        end)
+        row:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            if self.item.itemID then
+                GameTooltip:SetItemByID(self.item.itemID)
+            else
+                ns.Try(GameTooltip.SetHyperlink, GameTooltip, "spell:" .. self.item.recipeID)
+            end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", GameTooltip_Hide)
+    end, function(row, item)
+        row.name:SetText(Colored(item))
+        local level = item.level and item.level > 1 and tostring(item.level) or ns.Paint("dim", "-")
+        row.level:SetText(item.usable and level or ns.Paint("red", item.level and tostring(item.level) or "-"))
+        local online = 0
+        for _, crafter in ipairs(item.crafters) do
+            if crafter.online then
+                online = online + 1
+            end
+        end
+        row.who:SetText(online > 0 and ("%d " .. ns.Paint("green", "(%d on)")):format(#item.crafters, online) or tostring(#item.crafters))
+        UI.Shade(row, panel.selected and panel.selected.recipeID == item.recipeID)
+    end)
+    panel.list:SetPoint("TOPLEFT", 0, -68)
+    panel.list:SetPoint("BOTTOMLEFT", 0, 0)
+    panel.list:SetWidth(380)
+
+    local d = UI.Panel(panel)
+    d:SetPoint("TOPLEFT", panel.list, "TOPRIGHT", 8, 20)
+    d:SetPoint("BOTTOMRIGHT", 0, 0)
+    panel.detail = d
+    d.title = UI.Text(d, "GameFontNormalLarge", "white")
+    d.title:SetPoint("TOPLEFT", 10, -10)
+    d.title:SetWidth(240)
+    d.sub = UI.Text(d, "GameFontHighlightSmall", "grey")
+    d.sub:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -4)
+    d.sub:SetWidth(240)
+    d.list = UI.List(d, 26, function(row)
+        row.name = UI.Text(row, "GameFontHighlight")
+        row.name:SetPoint("LEFT", 4, 0)
+        row.name:SetWidth(150)
+        row.name:SetWordWrap(false)
+        row.whisper = UI.Button(row, "Whisper", 70)
+        row.whisper:SetHeight(20)
+        row.whisper:SetPoint("RIGHT", -2, 0)
+    end, function(row, crafter)
+        local text = ns.ColoredName(crafter.guid)
+        if not crafter.online then
+            text = ns.Paint("grey", ns.NameOf(crafter.guid))
+        end
+        row.name:SetText(text .. ns.Paint("grey", crafter.rank and ("  " .. crafter.rank) or ""))
+        row.whisper:SetScript("OnClick", function()
+            ns.OpenWhisper(ns.NameOf(crafter.guid))
+        end)
+    end)
+    d.list:SetPoint("TOPLEFT", 8, -50)
+    d.list:SetPoint("BOTTOMRIGHT", -8, 8)
+end
+
+local function Refresh(panel)
+    local options = ProfessionOptions()
+    local valid = false
+    for _, option in ipairs(options) do
+        if option[1] == panel.prof then
+            valid = true
+        end
+    end
+    if not valid then
+        panel.prof = 0
+    end
+    panel.profButton:SetOptions(options)
+    panel.usableCheck:Refresh()
+    panel.columns:Refresh()
+
+    local text = panel.search:GetText() or ""
+    local skillLine = panel.prof ~= 0 and panel.prof or nil
+    local items = ns.Crafters.Search(text, skillLine, 400, { usable = panel.usable, sort = panel.sort })
+    if strtrim(text) ~= "" then
+        panel.list.emptyMessage = "No recipe matches that."
+    elseif panel.usable then
+        panel.list.emptyMessage = "Nothing here this character can use yet."
+    else
+        panel.list.emptyMessage = skillLine and "Nobody has shared this profession's recipes yet." or "No recipes shared yet."
+    end
+    panel.list:SetItems(items, true)
+
+    local d = panel.detail
+    local selected = panel.selected
+    if selected and selected.recipeID then
+        d.title:SetText(Colored(selected))
+        local parts = { selected.prof or "" }
+        if selected.level and selected.level > 1 then
+            parts[#parts + 1] = "requires level " .. selected.level
+        end
+        d.sub:SetText(table.concat(parts, " · "))
+        d.list:SetItems(selected.crafters)
+    elseif skillLine then
+        -- no recipe picked: who has this profession, by skill
+        local crafters = {}
+        for _, entry in ipairs(ns.Crafters.WithProfession(skillLine)) do
+            crafters[#crafters + 1] = { guid = entry.guid, online = entry.online, rank = ("%d/%d"):format(entry.rank, entry.max) }
+        end
+        local name = ""
+        for _, option in ipairs(options) do
+            if option[1] == skillLine then
+                name = option[2]:gsub(" %(%d+%)$", "")
+            end
+        end
+        d.title:SetText(name)
+        d.sub:SetText("Who has it, by skill. Pick a recipe to see who can make it.")
+        d.list:SetItems(crafters)
+    else
+        d.title:SetText("Pick a recipe")
+        d.sub:SetText("to see who can make it")
+        d.list:SetItems({})
+    end
+end
+
+UI.RegisterTab("crafters", "Crafters", Build, Refresh)

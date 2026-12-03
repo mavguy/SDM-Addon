@@ -1,0 +1,711 @@
+-- Core.lua: SDM's namespace on LibGuildSync, its colours, settings,
+-- guild-rank permissions, mains and alts, and the helpers every part uses.
+--
+-- Data model: every member owns one record (Record.lua) that LibGuildSync
+-- keeps the same for everyone. Profiles, news, board posts, Events, sign-ups
+-- and the invites a member sent all live in their owner's record. Flea
+-- Points travel on a second channel of their own (Fleas.lua), so a ding
+-- never resends the ledger and a ledger change never resends profiles.
+local ADDON_NAME, ns = ...
+ns.ADDON_NAME = ADDON_NAME
+
+local Lib = LibGuildSync
+
+Lib.Attach(ns, {
+    title = "SDM",
+    tag = "SDM",
+    prefix = "SDMGuild",
+    trialPrefix = "SDMGuildDev",
+    trial = false,
+    protocol = "1",
+    savedVariable = "SDMDB",
+})
+
+local F = { ADDON_NAME = ADDON_NAME }
+ns.F = F
+Lib.Attach(F, {
+    title = "SDM Flea Points",
+    tag = "SDMFP",
+    prefix = "SDMFleas",
+    trialPrefix = "SDMFleasDev",
+    trial = false,
+    protocol = "1",
+    savedVariable = "SDMFleasDB",
+})
+
+ns.WEBSITE = "https://www.sdmguild.com"
+ns.MEDIA = "Interface\\AddOns\\SDM\\Media\\"
+ns.DAY = 86400
+
+-- Colours, from sdmguild.com: charcoal backgrounds, bone-white text, one
+-- acid-green accent, bronze and gold for framed things. The tabard keeps its
+-- own crimson and gold.
+local function RGB(hex)
+    return { tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255 }
+end
+ns.COLORS = {
+    bg = RGB("10120f"),
+    surface = RGB("181c15"),
+    raised = RGB("252d1f"),
+    line = RGB("34392e"),
+    lineHover = RGB("4a543f"),
+    white = RGB("e9eae4"),
+    muted = RGB("a0a69a"),
+    dim = RGB("7e8874"),
+    acid = RGB("b7e75b"),
+    acidLight = RGB("d0f493"),
+    bronze = RGB("8b7551"),
+    gold = RGB("ceb579"),
+    red = RGB("e0705f"),
+}
+-- the names the rest of the addon paints with
+ns.COLORS.green = ns.COLORS.acid
+ns.COLORS.grey = ns.COLORS.muted
+ns.COLORS.panel = ns.COLORS.surface
+
+function ns.Hex(color)
+    return ("|cff%02x%02x%02x"):format(color[1] * 255, color[2] * 255, color[3] * 255)
+end
+
+function ns.Paint(color, text)
+    return ns.Hex(ns.COLORS[color] or color) .. tostring(text) .. "|r"
+end
+
+-- Helpers ---------------------------------------------------------------------------
+
+function ns.Clip(text, maxLength)
+    if type(text) ~= "string" then
+        return ""
+    end
+    text = text:gsub("|", "/")
+    if maxLength and #text > maxLength then
+        text = text:sub(1, maxLength)
+        -- never end in the middle of a UTF-8 character
+        while #text > 0 do
+            local last = text:byte(#text)
+            if last < 0x80 then
+                break
+            elseif last >= 0xC0 then
+                text = text:sub(1, #text - 1)
+                break
+            else
+                text = text:sub(1, #text - 1)
+            end
+        end
+    end
+    return text
+end
+
+function ns.Count(tbl)
+    local count = 0
+    for _ in pairs(tbl or {}) do
+        count = count + 1
+    end
+    return count
+end
+
+function ns.CopyDefaults(target, defaults)
+    for key, value in pairs(defaults) do
+        if type(value) == "table" then
+            if type(target[key]) ~= "table" then
+                target[key] = {}
+            end
+            ns.CopyDefaults(target[key], value)
+        elseif target[key] == nil then
+            target[key] = value
+        end
+    end
+    return target
+end
+
+-- Times ---------------------------------------------------------------------------------
+--
+-- Times are stored as server timestamps (GetServerTime) and shown on a
+-- 12-hour clock in server (realm) time, or the player's own time if they
+-- chose that in Options. date("!...") formats a timestamp as UTC, so
+-- shifting it by a zone's offset first shows that zone's time.
+
+-- Days since 1970-01-01 of a calendar date (any year, no time zone).
+local function DaysFromCivil(y, m, d)
+    y = m <= 2 and y - 1 or y
+    local era = math.floor(y / 400)
+    local yoe = y - era * 400
+    local mp = (m + 9) % 12
+    local doy = math.floor((153 * mp + 2) / 5) + d - 1
+    local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+    return era * 146097 + doe - 719468
+end
+
+-- The timestamp of a date and time read as UTC.
+function ns.UTCTime(y, m, d, hour, minute)
+    return DaysFromCivil(y, m, d) * ns.DAY + (hour or 0) * 3600 + (minute or 0) * 60
+end
+
+function ns.DaysInMonth(y, m)
+    local nextY, nextM = y, m + 1
+    if nextM > 12 then
+        nextY, nextM = y + 1, 1
+    end
+    return DaysFromCivil(nextY, nextM, 1) - DaysFromCivil(y, m, 1)
+end
+
+-- 1 = Sunday ... 7 = Saturday
+function ns.Weekday(y, m, d)
+    return (DaysFromCivil(y, m, d) + 4) % 7 + 1
+end
+
+local function Round(seconds)
+    return math.floor(seconds / 900 + 0.5) * 900
+end
+
+function ns.LocalOffset(timestamp)
+    timestamp = timestamp or Lib.Now()
+    local t = date("*t", timestamp)
+    return Round(ns.UTCTime(t.year, t.month, t.day, t.hour, t.min) - timestamp)
+end
+
+-- The realm's offset from UTC, from the game's calendar clock.
+local serverOffset, serverOffsetAt
+function ns.ServerOffset()
+    local now = Lib.Now()
+    if serverOffset and math.abs(now - serverOffsetAt) < 600 then
+        return serverOffset
+    end
+    local calendar = C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime and ns.Try(C_DateAndTime.GetCurrentCalendarTime)
+    if type(calendar) == "table" and type(Lib.Plain(calendar.year)) == "number" and calendar.monthDay then
+        serverOffset = Round(ns.UTCTime(calendar.year, calendar.month, calendar.monthDay, calendar.hour, calendar.minute) - now)
+    else
+        serverOffset = ns.LocalOffset(now)
+    end
+    serverOffsetAt = now
+    return serverOffset
+end
+
+function ns.TimeOffset(timestamp)
+    if ns.settings and ns.settings.timeMode == "local" then
+        return ns.LocalOffset(timestamp)
+    end
+    return ns.ServerOffset()
+end
+
+function ns.TimeZoneLabel()
+    return ns.settings and ns.settings.timeMode == "local" and "your time" or "server time"
+end
+
+-- A timestamp's date and time as shown: { year, month, day, hour, min, wday }.
+function ns.Clock(timestamp)
+    return date("!*t", timestamp + ns.TimeOffset(timestamp))
+end
+
+-- The timestamp of a date and time as shown (server time, or the player's).
+function ns.MakeTime(y, m, d, hour, minute)
+    local utc = ns.UTCTime(y, m, d, hour, minute)
+    if ns.settings and ns.settings.timeMode == "local" then
+        return utc - ns.LocalOffset(utc - ns.LocalOffset(utc))
+    end
+    return utc - ns.ServerOffset()
+end
+
+-- "8:30 PM"
+function ns.FormatClock(hour, minute)
+    local h12 = hour % 12
+    if h12 == 0 then
+        h12 = 12
+    end
+    return ("%d:%02d %s"):format(h12, minute, hour < 12 and "AM" or "PM")
+end
+
+-- "Fri 5 Dec"
+function ns.FormatDay(timestamp)
+    local text = date("!%a %d %b", timestamp + ns.TimeOffset(timestamp))
+    return (text:gsub(" 0(%d)", " %1"))
+end
+
+-- "Fri 5 Dec, 8:30 PM"
+function ns.When(timestamp)
+    if type(timestamp) ~= "number" then
+        return "?"
+    end
+    local clock = ns.Clock(timestamp)
+    return ns.FormatDay(timestamp) .. ", " .. ns.FormatClock(clock.hour, clock.min)
+end
+
+function ns.Days(seconds)
+    return math.floor(math.max(seconds, 0) / ns.DAY)
+end
+
+-- Days since a member was last online, from the roster's lo (the time they
+-- were last on; nil: unknown).
+function ns.DaysSince(time)
+    if type(time) ~= "number" then
+        return nil
+    end
+    return ns.Days(math.max(0, Lib.Now() - time))
+end
+
+-- "online", "today", "1 day ago", "12 days ago" (short: "12d ago").
+function ns.SeenText(online, lastOnline, short)
+    if online then
+        return "online"
+    end
+    local days = ns.DaysSince(lastOnline)
+    if not days then
+        return "offline"
+    elseif days == 0 then
+        return "today"
+    elseif short then
+        return ("%dd ago"):format(days)
+    end
+    return ("%d day%s ago"):format(days, days == 1 and "" or "s")
+end
+
+-- Game events: several parts can listen to one event; an unknown event (a
+-- client without it) is skipped instead of raising.
+local eventFrame = CreateFrame("Frame")
+local gameHandlers = {}
+function ns.OnGameEvent(event, handler)
+    if not gameHandlers[event] then
+        gameHandlers[event] = {}
+        pcall(eventFrame.RegisterEvent, eventFrame, event)
+    end
+    table.insert(gameHandlers[event], handler)
+end
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+    for _, handler in ipairs(gameHandlers[event] or {}) do
+        Lib.SafeCall(handler, ...)
+    end
+end)
+
+-- Settings (SDMSettings: this account's choices) and state (SDMState: what
+-- this account has seen; never shared). Both are ready at ADDON_LOADED.
+ns.NEWS_KINDS = { "ding", "death", "epic", "boss", "prof", "join" }
+local DEFAULTS = {
+    news = {
+        -- Show me: "popup", "chat", "feed" or "off"
+        show = { ding = "chat", death = "chat", epic = "feed", boss = "chat", prof = "feed", join = "chat" },
+        -- Share mine
+        share = { ding = true, death = false, epic = true, boss = true, prof = true },
+        dingEvery = 1,
+        sound = true,
+        quietInstances = true,
+    },
+    map = { share = "guild", worldmap = true, minimap = true, badges = true, hideOpenMapDupes = true },
+    scout = true,
+    board = { popups = true },
+    gigs = { reminders = true },
+    minimap = { angle = 205, hide = false },
+    export = false,
+    timeMode = "server", -- times shown in "server" time or the player's "local" time
+    window = {},
+    boardSeen = {},
+}
+local STATE = {
+    joins = {},       -- [lower name] = { n, j, inv, g, l0, src }
+    departures = {},  -- [lower name] = time
+    seenEpics = {},   -- [character GUID] = { [itemID] = true }
+    kills = {},       -- [character GUID] = { [encounterID] = time }
+    welcomed = {},    -- [character GUID] = time
+    calSync = {},     -- [Event key] = { cal, sdm }: our answer last seen in the calendar and SDM
+    characters = {},  -- [GUID] = name: this account's characters that have run SDM
+    lastRole = {},    -- [character GUID] = the role last signed up as (1-3)
+    claimsSeen = {},  -- ["alt>main"] = true: a main's link to this character, already answered
+    recipeItems = {}, -- [recipe ID] = item it makes (0: none), for item tooltips
+    lastRun = nil,    -- the last group's unguilded players, for /sdm scout
+}
+
+function ns.LoadSettings()
+    SDMSettings = type(SDMSettings) == "table" and SDMSettings or {}
+    SDMState = type(SDMState) == "table" and SDMState or {}
+    ns.settings = ns.CopyDefaults(SDMSettings, DEFAULTS)
+    ns.state = ns.CopyDefaults(SDMState, STATE)
+    -- 0.2.0 changed some defaults: dings as a chat line, epics in the feed
+    -- only, deaths not shared unless chosen
+    if (ns.settings.version or 1) < 2 then
+        ns.settings.news.show.ding = "chat"
+        ns.settings.news.show.epic = "feed"
+        ns.settings.news.share.death = false
+    end
+    ns.settings.version = 2
+end
+
+-- Members and records --------------------------------------------------------------
+
+-- The roster: [GUID] = { n, c, l, rk, ri, nt, on, lo } (see LibGuildSync).
+function ns.Members()
+    return ns.Roster.members
+end
+
+-- Every member's SDM record in the current guild: [GUID] = record.
+function ns.Records()
+    local guild = ns.Data.CurrentGuild()
+    return guild and guild.members or {}
+end
+
+function ns.MyGUID()
+    return ns.playerGUID
+end
+
+function ns.MyRecord()
+    return ns.Data.GetOwnRecord(true)
+end
+
+-- Stamps a change to our own record. kind: what changed (see Record.lua).
+function ns.Touch(record, kind)
+    ns.Data.TouchOwn(record, kind)
+end
+
+function ns.NameOf(guid)
+    local member = ns.Members()[guid]
+    if member and member.n then
+        return member.n
+    end
+    local record = ns.Records()[guid]
+    return record and record.n or "?"
+end
+
+function ns.ClassOf(guid)
+    local member = ns.Members()[guid]
+    return member and member.c
+end
+
+function ns.ClassColor(class)
+    local color = class and ((C_ClassColor and ns.Try(C_ClassColor.GetClassColor, class)) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
+    if color and color.r then
+        return { color.r, color.g, color.b }
+    end
+    return ns.COLORS.white
+end
+
+function ns.ColoredName(guid)
+    return ns.Paint(ns.ClassColor(ns.ClassOf(guid)), ns.NameOf(guid))
+end
+
+-- A member by what was typed: "Alice Smith", "alice smith", or "Alice"
+-- when one member's name starts with it.
+function ns.FindMember(text)
+    if type(text) ~= "string" then
+        return nil
+    end
+    local wanted = strtrim(text:match("^([^%-]+)") or text):lower()
+    if wanted == "" then
+        return nil
+    end
+    local first, count = nil, 0
+    for guid, member in pairs(ns.Members()) do
+        local name = member.n and member.n:lower()
+        if name == wanted then
+            return guid
+        end
+        if name and (name:sub(1, #wanted + 1) == wanted .. " ") then
+            first, count = guid, count + 1
+        end
+    end
+    if count == 1 then
+        return first
+    end
+end
+
+-- Mains and alts ---------------------------------------------------------------------
+
+-- Alt links officers set, newest per alt: [alt GUID] = { a, m, t }.
+local officerLinks
+function ns.OfficerLinks()
+    if officerLinks then
+        return officerLinks
+    end
+    officerLinks = {}
+    for owner, record in pairs(ns.Records()) do
+        if record.al and ns.IsOfficer(owner) then
+            for _, link in ipairs(record.al) do
+                local old = officerLinks[link.a]
+                if not old or link.t > old.t then
+                    officerLinks[link.a] = link
+                end
+            end
+        end
+    end
+    return officerLinks
+end
+
+-- Alts that mains linked themselves (Roster > Link alts), the earliest link
+-- per alt: [alt GUID] = { m = main, t }.
+local claims
+function ns.Claims()
+    if claims then
+        return claims
+    end
+    claims = {}
+    local members = ns.Members()
+    for owner, record in pairs(ns.Records()) do
+        if record.ma and members[owner] then
+            for _, alt in ipairs(record.ma) do
+                local old = claims[alt.a]
+                if alt.a ~= owner and (not old or alt.t < old.t) then
+                    claims[alt.a] = { m = owner, t = alt.t }
+                end
+            end
+        end
+    end
+    return claims
+end
+
+function ns.ForgetLinks()
+    officerLinks, claims = nil, nil
+end
+
+-- Has the owner set this character as a main?
+function ns.IsSetMain(guid)
+    local record = guid and ns.Records()[guid]
+    return record ~= nil and record.mn == guid
+end
+
+-- A character in a guild rank named for alts ("Alt", "Alts", "Officer Alt").
+function ns.IsAltRank(guid)
+    local member = guid and ns.Members()[guid]
+    local rank = member and type(member.rk) == "string" and member.rk:lower()
+    if not rank then
+        return false
+    end
+    return rank == "alt" or rank == "alts" or rank:match("^alts?[%s%p]") ~= nil or rank:match("[%s%p]alts?$") ~= nil
+end
+
+-- The main of a character, first that applies:
+--   1. an officer linked it (to a main, or as a main);
+--   2. its owner set it as a main, or picked its main;
+--   3. a main linked it as their alt (Link alts), when it doesn't run SDM
+--      (one that does agrees first: by itself on the same account, or when
+--      asked; that sets 2);
+--   4. its public note names its main ("alt of Name", "Name's alt");
+--   5. itself.
+-- An alt of an alt counts as an alt of that alt's main.
+function ns.MainOf(guid, depth)
+    if not guid then
+        return nil
+    end
+    local record = ns.Records()[guid]
+    local link = ns.OfficerLinks()[guid]
+    local main
+    if link then
+        if link.m == guid then
+            return guid
+        end
+        main = link.m
+    elseif record and record.mn == guid then
+        return guid
+    elseif record and record.mn and record.mn ~= "" then
+        main = record.mn
+    elseif not record then
+        local claim = ns.Claims()[guid]
+        main = claim and claim.m
+    end
+    if not (main and main ~= "" and main ~= guid) then
+        main = nil
+        local member = ns.Members()[guid]
+        local note = member and member.nt
+        if type(note) == "string" and note ~= "" then
+            local who = note:match("^%s*[Aa][Ll][Tt]%s+[Oo][Ff]%s+(.-)%s*$") or note:match("^%s*[Aa][Ll][Tt]%s*[:%-]%s*(.-)%s*$")
+                or note:match("^%s*(.-)'s%s+[Aa][Ll][Tt]%s*$")
+            local found = who and ns.FindMember(who)
+            if found and found ~= guid then
+                main = found
+            end
+        end
+    end
+    if not main then
+        return guid
+    end
+    if (depth or 0) < 2 then
+        local further = ns.MainOf(main, (depth or 0) + 1)
+        if further ~= guid then
+            return further
+        end
+    end
+    return main
+end
+
+function ns.AltsOf(main)
+    local alts = {}
+    for guid in pairs(ns.Members()) do
+        if guid ~= main and ns.MainOf(guid) == main then
+            alts[#alts + 1] = guid
+        end
+    end
+    table.sort(alts, function(a, b)
+        return ns.NameOf(a) < ns.NameOf(b)
+    end)
+    return alts
+end
+
+-- A main as Flea Points count them: not linked to another character, and not
+-- in an alt rank.
+function ns.IsMain(guid)
+    return guid ~= nil and ns.MainOf(guid) == guid and not ns.IsAltRank(guid)
+end
+
+function ns.SameMain(a, b)
+    return a ~= nil and b ~= nil and ns.MainOf(a) == ns.MainOf(b)
+end
+
+for _, event in ipairs({ "DataChanged", "RosterUpdated" }) do
+    ns.On(event, function()
+        ns.ForgetLinks()
+    end)
+end
+
+-- Ranks and permissions ---------------------------------------------------------------
+
+-- Officer: the Guild Master and every rank the game lets read officer chat.
+-- Member+: every rank that can invite to the guild (Initiates cannot).
+-- When the game does not say, the two highest ranks count as officers and
+-- every rank but the lowest as Members+.
+local flagCache = {}
+local officerFloor -- see OfficerFloor
+
+local function RankFlags(rankIndex)
+    local cached = flagCache[rankIndex]
+    if cached == nil then
+        local read = C_GuildInfo and C_GuildInfo.GuildControlGetRankFlags
+        local flags = read and ns.Try(read, rankIndex + 1)
+        cached = type(flags) == "table" and flags or false
+        flagCache[rankIndex] = cached
+    end
+    return cached or nil
+end
+
+local function LowestRank()
+    local count = ns.Try(GuildControlGetNumRanks)
+    if type(count) == "number" and count > 1 then
+        return count - 1
+    end
+    local lowest = 0
+    for _, member in pairs(ns.Members()) do
+        if type(member.ri) == "number" and member.ri > lowest then
+            lowest = member.ri
+        end
+    end
+    return lowest
+end
+
+function ns.ForgetRankFlags()
+    wipe(flagCache)
+    officerFloor = nil
+end
+
+-- The lowest rank (highest index) that counts as an officer: Officer+ means
+-- every rank that can read officer chat and every rank above one that can.
+local function OfficerFloor()
+    if officerFloor == nil then
+        officerFloor = false
+        for index = 1, LowestRank() do
+            local flags = RankFlags(index)
+            if flags == nil then
+                officerFloor = false
+                break
+            end
+            if flags[3] == true then
+                officerFloor = index
+            end
+        end
+    end
+    return officerFloor
+end
+
+function ns.RankIsOfficer(rankIndex)
+    if type(rankIndex) ~= "number" then
+        return false
+    end
+    if rankIndex == 0 then
+        return true
+    end
+    local flags = RankFlags(rankIndex)
+    if flags then
+        if flags[3] == true then
+            return true
+        end
+        local floor = OfficerFloor()
+        return floor and rankIndex <= floor or false
+    end
+    return rankIndex <= 1
+end
+
+function ns.RankCanInvite(rankIndex)
+    if type(rankIndex) ~= "number" then
+        return false
+    end
+    if rankIndex == 0 then
+        return true
+    end
+    local flags = RankFlags(rankIndex)
+    if flags then
+        return flags[7] == true
+    end
+    return rankIndex < LowestRank()
+end
+
+function ns.IsOfficer(guid)
+    guid = guid or ns.MyGUID()
+    local member = ns.Members()[guid]
+    return member ~= nil and ns.RankIsOfficer(member.ri)
+end
+
+function ns.IsMemberPlus(guid)
+    guid = guid or ns.MyGUID()
+    if guid == ns.playerGUID and ns.Try(CanGuildInvite) == true then
+        return true
+    end
+    local member = ns.Members()[guid]
+    return member ~= nil and (ns.RankIsOfficer(member.ri) or ns.RankCanInvite(member.ri))
+end
+
+function ns.CanInviteNow()
+    return ns.Try(CanGuildInvite) == true
+end
+
+-- Chat helpers ------------------------------------------------------------------------
+
+-- Opens the chat box with a whisper to name ready (a click always comes first).
+function ns.OpenWhisper(name)
+    local text = "/w " .. name .. " "
+    if ChatFrameUtil and ChatFrameUtil.OpenChat then
+        ns.Try(ChatFrameUtil.OpenChat, text)
+    elseif ChatFrame_OpenChat then
+        ns.Try(ChatFrame_OpenChat, text)
+    end
+end
+
+function ns.InviteToGroup(name)
+    if C_PartyInfo and C_PartyInfo.InviteUnit then
+        ns.Try(C_PartyInfo.InviteUnit, name)
+    elseif InviteUnit then
+        ns.Try(InviteUnit, name)
+    end
+end
+
+function ns.InviteToGuild(name)
+    if C_GuildInfo and C_GuildInfo.Invite then
+        ns.Try(C_GuildInfo.Invite, name)
+    elseif GuildInvite then
+        ns.Try(GuildInvite, name)
+    end
+end
+
+function ns.SendGuildChat(text)
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if send then
+        ns.Try(send, text, "GUILD")
+    end
+end
+
+function ns.PlaySound(kind)
+    if not ns.settings.news.sound or not PlaySound or not SOUNDKIT then
+        return
+    end
+    local sound = ({
+        epic = SOUNDKIT.UI_EPICLOOT_TOAST,
+        ding = SOUNDKIT.UI_GARRISON_MISSION_COMPLETE_ENCOUNTER_CHANCE or SOUNDKIT.IG_QUEST_LIST_COMPLETE,
+        board = SOUNDKIT.TELL_MESSAGE,
+    })[kind] or SOUNDKIT.IG_QUEST_LIST_COMPLETE
+    if sound then
+        ns.Try(PlaySound, sound)
+    end
+end

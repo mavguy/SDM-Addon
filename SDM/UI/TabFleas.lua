@@ -1,0 +1,261 @@
+-- UI/TabFleas.lua: Flea Points: standings (sortable, filterable), each
+-- member's history with every undo kept visible, officer adjustments, and
+-- what Flea Points are for.
+local _, ns = ...
+local UI = ns.UI
+local Fleas
+
+local ABOUT = "Flea Points will be used to spend on future raid content when the raid is specified as a Flea Point raid. "
+    .. "More ways to earn Flea Points will be coming in the near future, currently focused on recruitment. "
+    .. "Note: Alts do not count towards Flea Points."
+
+local COLUMNS = {
+    { label = "#", x = 0, w = 22, justify = "RIGHT" },
+    { key = "name", label = "Name", x = 28, w = 140 },
+    { key = "rank", label = "Rank", x = 172, w = 90 },
+    { key = "points", label = "Points", x = 266, w = 56, justify = "RIGHT" },
+}
+
+local function AdjustDialog(target)
+    UI.Dialog("Add or remove Flea Points", {
+        { key = "name", label = "Member", width = 220, default = target and ns.NameOf(target) },
+        { key = "amount", label = "Points (negative to remove)", kind = "number", width = 70, default = 5, hint = "whole numbers only" },
+        { key = "reason", label = "Reason (everyone can see it)", width = 330, max = 80 },
+    }, function(values)
+        local guid = ns.FindMember(values.name or "")
+        if not guid then
+            return false, "Nobody in the guild by that name."
+        end
+        return Fleas.Adjust(guid, values.amount, values.reason)
+    end)
+end
+
+local function UndoDialog(entry)
+    UI.Dialog("Undo this entry?", {
+        { key = "reason", label = "Reason (required; everyone can see it)", width = 330, max = 80 },
+    }, function(values)
+        return Fleas.Reverse(entry.id, values.reason)
+    end)
+end
+
+local function Standings(panel)
+    local filter, sort = panel.filter, panel.sort
+    local text = strtrim(panel.searchText or ""):lower()
+    local list = {}
+    for _, item in ipairs(Fleas.Standings()) do
+        local member = ns.Members()[item.main]
+        item.rank = member and member.ri or 99
+        item.rankName = member and member.rk or (item.gone and "Left the guild" or "")
+        local keep = true
+        if filter.hideZero and item.points == 0 then
+            keep = false
+        elseif filter.rank ~= -1 and item.rank ~= filter.rank then
+            keep = false
+        elseif text ~= "" and not ns.NameOf(item.main):lower():find(text, 1, true) then
+            keep = false
+        end
+        if keep then
+            list[#list + 1] = item
+        end
+    end
+    local function Value(item)
+        if sort.key == "name" then
+            return ns.NameOf(item.main):lower()
+        elseif sort.key == "rank" then
+            return item.rank
+        end
+        return item.points
+    end
+    table.sort(list, function(a, b)
+        local va, vb = Value(a), Value(b)
+        if va ~= vb then
+            if sort.desc then
+                return va > vb
+            end
+            return va < vb
+        end
+        return ns.NameOf(a.main) < ns.NameOf(b.main)
+    end)
+    return list
+end
+
+local function RankOptions()
+    local ranks, seen = {}, {}
+    for _, member in pairs(ns.Members()) do
+        if member.ri and not seen[member.ri] and ns.RankCanInvite(member.ri) then
+            seen[member.ri] = true
+            ranks[#ranks + 1] = { member.ri, member.rk or ("Rank " .. member.ri) }
+        end
+    end
+    table.sort(ranks, function(a, b)
+        return a[1] < b[1]
+    end)
+    table.insert(ranks, 1, { -1, "All ranks" })
+    return ranks
+end
+
+local function EntryTooltip(row)
+    local entry = row.item
+    local ledger = Fleas.Build()
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(Fleas.Describe(entry), 1, 1, 1, true)
+    local author = Fleas.AuthorOf(entry)
+    GameTooltip:AddLine(("%s%s"):format(ns.When(entry.t), author and (" · by " .. ns.NameOf(author)) or ""), 0.63, 0.65, 0.6)
+    local undo = ledger.voided[entry.id]
+    if undo then
+        local by = Fleas.AuthorOf(undo)
+        GameTooltip:AddLine(("Undone %s%s"):format(ns.When(undo.t), by and (" by " .. ns.NameOf(by)) or ""), 0.88, 0.44, 0.37)
+        GameTooltip:AddLine("Reason: " .. (undo.r or "none given"), 0.88, 0.44, 0.37, true)
+    end
+    GameTooltip:Show()
+end
+
+local function Build(panel)
+    Fleas = ns.Fleas
+    panel.sort = { key = "points", desc = true }
+    panel.filter = { hideZero = false, rank = -1 }
+
+    local header = UI.Header(panel, "Flea Points")
+    header:SetPoint("TOPLEFT", 4, -4)
+    panel.adjust = UI.Button(panel, "Add / remove", 110, function()
+        AdjustDialog(panel.selected)
+    end)
+    panel.adjust:SetPoint("TOPRIGHT", 0, 0)
+    panel.unlinked = UI.Text(panel, "GameFontHighlightSmall", "gold")
+    panel.unlinked:SetPoint("LEFT", header, "RIGHT", 14, 0)
+    panel.unlinked:SetPoint("RIGHT", panel.adjust, "LEFT", -10, 0)
+    panel.unlinked:SetWordWrap(false)
+
+    panel.search = UI.Search(panel, 120, "Search names", function(text)
+        panel.searchText = text
+        UI.Refresh()
+    end)
+    panel.search:SetPoint("TOPLEFT", 6, -32)
+    panel.rankFilter = UI.Choice(panel, 110, RankOptions(), function()
+        return panel.filter.rank
+    end, function(value)
+        panel.filter.rank = value
+        UI.Refresh()
+    end)
+    panel.rankFilter:SetPoint("LEFT", panel.search, "RIGHT", 8, 0)
+    panel.hideZero = UI.Check(panel, "Hide 0", function()
+        return panel.filter.hideZero
+    end, function(value)
+        panel.filter.hideZero = value
+        UI.Refresh()
+    end)
+    panel.hideZero:SetPoint("LEFT", panel.rankFilter, "RIGHT", 6, 0)
+
+    panel.columns = UI.ColumnHeaders(panel, COLUMNS, panel.sort, function(key)
+        if panel.sort.key == key then
+            panel.sort.desc = not panel.sort.desc
+        else
+            panel.sort.key, panel.sort.desc = key, key == "points"
+        end
+        panel.columns:Refresh()
+        UI.Refresh()
+    end)
+    panel.columns:SetPoint("TOPLEFT", 0, -60)
+    panel.columns:SetWidth(340)
+
+    panel.list = UI.List(panel, 22, function(row)
+        row.cells = {}
+        for i, column in ipairs(COLUMNS) do
+            local cell = UI.Text(row, i == 2 and "GameFontHighlight" or "GameFontHighlightSmall", i == 4 and "acid" or "white", column.justify)
+            cell:SetPoint("LEFT", column.x, 0)
+            cell:SetWidth(column.w)
+            cell:SetWordWrap(false)
+            row.cells[i] = cell
+        end
+        row:SetScript("OnClick", function(self)
+            panel.selected = self.item.main
+            UI.Refresh()
+        end)
+    end, function(row, item, index)
+        local c = row.cells
+        c[1]:SetText(index)
+        c[2]:SetText(item.gone and ns.Paint("dim", ns.NameOf(item.main)) or ns.ColoredName(item.main))
+        c[3]:SetText(item.rankName)
+        c[4]:SetText(item.points)
+        UI.Shade(row, panel.selected == item.main)
+    end)
+    panel.list:SetPoint("TOPLEFT", 0, -78)
+    panel.list:SetPoint("BOTTOMLEFT", 0, 0)
+    panel.list:SetWidth(340)
+    panel.list.emptyMessage = "Nobody matches these filters."
+
+    local d = UI.Panel(panel)
+    d:SetPoint("TOPLEFT", panel.list, "TOPRIGHT", 8, 50)
+    d:SetPoint("BOTTOMRIGHT", 0, 0)
+    panel.detail = d
+    d.title = UI.Text(d, "GameFontNormalLarge")
+    d.title:SetPoint("TOPLEFT", 10, -10)
+    d.balance = UI.Text(d, "GameFontNormalLarge", "acid", "RIGHT")
+    d.balance:SetPoint("TOPRIGHT", -10, -10)
+    d.history = UI.List(d, 34, function(row)
+        row.amount = UI.Text(row, "GameFontNormal", "acid", "RIGHT")
+        row.amount:SetPoint("LEFT", 0, 0)
+        row.amount:SetWidth(40)
+        row.text = UI.Text(row, "GameFontHighlightSmall", "white")
+        row.text:SetPoint("TOPLEFT", 48, -3)
+        row.text:SetPoint("RIGHT", -60, 0)
+        row.text:SetWordWrap(false)
+        row.meta = UI.Text(row, "GameFontHighlightSmall", "muted")
+        row.meta:SetPoint("TOPLEFT", row.text, "BOTTOMLEFT", 0, -2)
+        row.meta:SetPoint("RIGHT", -60, 0)
+        row.meta:SetWordWrap(false)
+        row.undo = UI.Button(row, "Undo", 52)
+        row.undo:SetHeight(18)
+        row.undo:SetPoint("RIGHT", -2, 0)
+        row:SetScript("OnEnter", EntryTooltip)
+        row:SetScript("OnLeave", GameTooltip_Hide)
+    end, function(row, entry)
+        local ledger = Fleas.Build()
+        local undo = ledger.voided[entry.id]
+        local isUndo = entry.k == Fleas.KIND.reversal
+        local amount = isUndo and "" or ((entry.a > 0 and "+" or "") .. entry.a)
+        row.amount:SetText(undo and ns.Paint("dim", amount) or amount)
+        row.text:SetText(undo and ns.Paint("dim", Fleas.Describe(entry)) or (isUndo and ns.Paint("red", Fleas.Describe(entry)) or Fleas.Describe(entry)))
+        local author = Fleas.AuthorOf(entry)
+        local meta = ("%s%s"):format(ns.When(entry.t), author and (" · by " .. ns.NameOf(author)) or "")
+        if undo then
+            local by = Fleas.AuthorOf(undo)
+            meta = meta .. ns.Paint("red", (" · undone%s: %s"):format(by and (" by " .. ns.NameOf(by)) or "", undo.r or "no reason"))
+        end
+        row.meta:SetText(meta)
+        row.undo:SetShown(ns.IsOfficer() and not undo and not isUndo)
+        row.undo:SetScript("OnClick", function()
+            UndoDialog(entry)
+        end)
+    end)
+    d.history:SetPoint("TOPLEFT", 8, -40)
+    d.history:SetPoint("BOTTOMRIGHT", -8, 92)
+    d.history.emptyMessage = "No Flea Points yet."
+    local line = UI.Line(d)
+    line:SetPoint("BOTTOMLEFT", 8, 84)
+    line:SetPoint("BOTTOMRIGHT", -8, 84)
+    d.about = UI.Text(d, "GameFontHighlightSmall", "muted")
+    d.about:SetPoint("BOTTOMLEFT", 10, 10)
+    d.about:SetPoint("RIGHT", -10, 0)
+    d.about:SetSpacing(2)
+    d.about:SetText(ABOUT)
+end
+
+local function Refresh(panel)
+    panel.rankFilter:SetOptions(RankOptions())
+    panel.list:SetItems(Standings(panel), true)
+    panel.adjust:SetShown(ns.IsOfficer())
+    local unlinked = ns.IsOfficer() and Fleas.UnlinkedAlts() or {}
+    panel.unlinked:SetText(#unlinked > 0 and ("%d in the Alt rank not linked to a main: link them in the Roster"):format(#unlinked) or "")
+    if not panel.selected then
+        panel.selected = ns.MainOf(ns.MyGUID())
+    end
+    local main = panel.selected
+    local d = panel.detail
+    local ledger = Fleas.Build()
+    d.title:SetText(main and ns.ColoredName(main) or "")
+    d.balance:SetText(main and (ledger.balances[main] or 0) .. " FP" or "")
+    d.history:SetItems(main and ledger.history[main] or {}, true)
+end
+
+UI.RegisterTab("fleas", "Flea Points", Build, Refresh)

@@ -1,0 +1,534 @@
+-- Events.lua: guild events with tank, healer and DPS slots, and sign-ups
+-- (Will attend or Maybe).
+--
+-- An event lives in its creator's record (record.gg; each one is called a
+-- "gig" in the code, its old name); each sign-up in the signer's record,
+-- keyed by the event ("<creator GUID>:<id>"). Sign-ups for a full role wait in
+-- line by the time they signed up, so when someone drops out the next one
+-- moves up by itself. Officers can edit or remove anyone's event: their
+-- change sits in their own record (eo) and wins while it is the newest.
+-- Times are server time.
+local _, ns = ...
+local Lib = LibGuildSync
+
+local Events = {}
+ns.Events = Events
+
+local KEEP_AFTER = 3 * ns.DAY          -- a past event stays this long
+local KEEP_ATTENDED = 14 * ns.DAY      -- one with attendance taken stays longer
+local REMIND_BEFORE = 15 * 60
+
+Events.ROLE_NAMES = { "Tank", "Healer", "DPS" }
+Events.STATUS_NAMES = { "Will attend", "Maybe", "Can't make it" }
+
+function Events.Key(creator, gig)
+    return creator .. ":" .. gig.id
+end
+
+-- Officers' changes to events, the newest per event: [key] = change (with
+-- .by, the officer).
+function Events.OfficerChanges()
+    local changes = {}
+    for owner, record in pairs(ns.Records()) do
+        if record.eo and ns.IsOfficer(owner) then
+            for _, change in ipairs(record.eo) do
+                local old = changes[change.g]
+                if not old or change.t > old.t then
+                    changes[change.g] = setmetatable({ by = owner }, { __index = change })
+                end
+            end
+        end
+    end
+    return changes
+end
+
+local EDITABLE = { "ti", "at", "kd", "T", "H", "D", "d" }
+
+-- An event as everyone sees it: the creator's, or an officer's newer change
+-- (nil: an officer removed it).
+local function Effective(key, gig, changes)
+    local change = changes[key]
+    if not change or change.t <= gig.t then
+        return gig
+    end
+    if change.x then
+        return nil
+    end
+    local copy = {}
+    for field, value in pairs(gig) do
+        copy[field] = value
+    end
+    for _, field in ipairs(EDITABLE) do
+        copy[field] = change[field]
+    end
+    copy.t, copy.editedBy = change.t, change.by
+    return copy
+end
+
+-- Every event: { { key, creator, gig } } by start time (past ones last).
+function Events.All()
+    local list = {}
+    local now = Lib.Now()
+    local members = ns.Members()
+    local changes = Events.OfficerChanges()
+    for guid, record in pairs(ns.Records()) do
+        if members[guid] then
+            for _, raw in ipairs(record.gg or {}) do
+                local key = Events.Key(guid, raw)
+                local gig = not raw.cx and Effective(key, raw, changes)
+                if gig and (gig.at + KEEP_AFTER > now or (#(gig.ad or {}) > 0 and gig.at + KEEP_ATTENDED > now)) then
+                    list[#list + 1] = { key = key, creator = guid, gig = gig }
+                end
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        local pastA, pastB = a.gig.at < now - 3 * 3600, b.gig.at < now - 3 * 3600
+        if pastA ~= pastB then
+            return pastB
+        end
+        if pastA then
+            return a.gig.at > b.gig.at
+        end
+        return a.gig.at < b.gig.at
+    end)
+    return list
+end
+
+function Events.Find(key)
+    for _, item in ipairs(Events.All()) do
+        if item.key == key then
+            return item
+        end
+    end
+end
+
+-- The calendar side of an event (its creator's record): { id, cl, cv } or nil.
+function Events.Extra(item)
+    local record = ns.Records()[item.creator]
+    for _, extra in ipairs(record and record.gx or {}) do
+        if extra.id == item.gig.id then
+            return extra
+        end
+    end
+end
+
+function Events.InCalendar(item)
+    local extra = Events.Extra(item)
+    return extra ~= nil and extra.cl == 1
+end
+
+-- Our own calendar side of one of our events (create: make it when missing).
+function Events.OwnExtra(id, create)
+    local record = ns.MyRecord()
+    if not record then
+        return nil
+    end
+    record.gx = record.gx or {}
+    for _, extra in ipairs(record.gx) do
+        if extra.id == id then
+            return extra
+        end
+    end
+    if create then
+        local extra = { id = id, cl = 0, cv = {} }
+        table.insert(record.gx, extra)
+        return extra
+    end
+end
+
+-- A short code for an event, for chat links: the end of its creator's GUID and
+-- its number ("0ABCDEF0-3").
+function Events.Code(item)
+    local tail = item.creator:match("%-(%x+)$") or item.creator
+    return ("%s-%d"):format(tail, item.gig.id)
+end
+
+function Events.FindByCode(tail, id)
+    tail, id = (tail or ""):upper(), tonumber(id)
+    for _, item in ipairs(Events.All()) do
+        if item.gig.id == id and (item.creator:match("%-(%x+)$") or ""):upper() == tail then
+            return item
+        end
+    end
+end
+
+-- The role our spec suggests: 1 tank, 2 healer, 3 DPS.
+local TANKS = { ["Protection"] = true, ["Feral Tank"] = true }
+local HEALERS = { ["Holy"] = true, ["Discipline"] = true, ["Restoration"] = true }
+function Events.RoleGuess(guid)
+    guid = guid or ns.MyGUID()
+    local spec = ns.Profile.SpecName(ns.Records()[guid], ns.ClassOf(guid))
+    if spec and TANKS[spec] then
+        return 1
+    elseif spec and HEALERS[spec] then
+        return 2
+    end
+    return 3
+end
+
+-- Who is in: { slots = { [role] = { signups } }, wait = { [role] = {} },
+-- maybe = {}, no = {}, calendar = { answers in the game's calendar from
+-- members with no SDM sign-up }, mine = our sign-up or nil }.
+function Events.Lineup(item)
+    local lineup = { slots = { {}, {}, {} }, wait = { {}, {}, {} }, maybe = {}, no = {}, calendar = {} }
+    local signed = {}
+    local yes = { {}, {}, {} }
+    local members = ns.Members()
+    for guid, record in pairs(ns.Records()) do
+        if members[guid] then
+            for _, signup in ipairs(record.su or {}) do
+                if signup.g == item.key then
+                    signed[guid] = true
+                    local entry = { guid = guid, role = signup.r, status = signup.s, t = signup.t }
+                    if guid == ns.MyGUID() then
+                        lineup.mine = entry
+                    end
+                    if signup.s == ns.STATUS.yes then
+                        table.insert(yes[signup.r], entry)
+                    elseif signup.s == ns.STATUS.maybe then
+                        table.insert(lineup.maybe, entry)
+                    else
+                        table.insert(lineup.no, entry)
+                    end
+                end
+            end
+        end
+    end
+    local extra = Events.Extra(item)
+    for _, answer in ipairs(extra and extra.cv or {}) do
+        local guid = (answer.g and members[answer.g] and answer.g) or (answer.n and ns.FindMember(answer.n))
+        if guid and not signed[guid] then
+            signed[guid] = true
+            table.insert(lineup.calendar, { guid = guid, status = answer.s })
+        end
+    end
+    local gig = item.gig
+    local caps = { gig.T or 0, gig.H or 0, gig.D or 0 }
+    for role = 1, 3 do
+        table.sort(yes[role], function(a, b)
+            if a.t ~= b.t then
+                return a.t < b.t
+            end
+            return a.guid < b.guid
+        end)
+        for i, entry in ipairs(yes[role]) do
+            -- a role with no slots set takes everyone
+            if caps[role] == 0 or i <= caps[role] then
+                table.insert(lineup.slots[role], entry)
+            else
+                table.insert(lineup.wait[role], entry)
+            end
+        end
+    end
+    return lineup
+end
+
+local function Own()
+    local record = ns.MyRecord()
+    if not record then
+        return nil, "You aren't in the guild yet."
+    end
+    record.gg, record.su = record.gg or {}, record.su or {}
+    return record
+end
+
+-- May we edit (and remove) this event? Its creator and officers.
+function Events.CanEdit(item)
+    return item ~= nil and (item.creator == ns.MyGUID() or ns.IsOfficer())
+end
+
+local function Fields(fields)
+    local title = ns.Clip(strtrim(fields.title or ""), ns.LIMITS.title)
+    if title == "" then
+        return nil, "A title is required."
+    end
+    if type(fields.at) ~= "number" then
+        return nil, "Pick a day and time."
+    end
+    local function Slots(value)
+        return math.max(0, math.min(40, math.floor(tonumber(value) or 0)))
+    end
+    return {
+        ti = title, at = math.floor(fields.at), kd = fields.kind or 1,
+        T = Slots(fields.T), H = Slots(fields.H), D = Slots(fields.D),
+        d = ns.Clip(strtrim(fields.desc or ""), ns.LIMITS.gigDesc),
+    }
+end
+
+-- An officer's change to someone else's event (removed: true to remove it).
+local function OfficerChange(item, values, removed)
+    if not ns.IsOfficer() then
+        return false, "Only the event's creator or an officer can change it."
+    end
+    local record, err = Own()
+    if not record then
+        return false, err
+    end
+    record.eo = record.eo or {}
+    for i = #record.eo, 1, -1 do
+        local old = record.eo[i]
+        if old.g == item.key or not Events.Find(old.g) then
+            table.remove(record.eo, i)
+        end
+    end
+    if #record.eo >= ns.LIMITS.eventChanges then
+        table.remove(record.eo, 1)
+    end
+    local change = { g = item.key, t = math.max(Lib.Now(), item.gig.t + 1), x = removed and true or false }
+    for _, field in ipairs(EDITABLE) do
+        change[field] = values and values[field] or item.gig[field]
+    end
+    table.insert(record.eo, change)
+    ns.Touch(record, "E")
+    return true, item.key
+end
+
+-- Creates an event (key nil) or edits one (its key: ours, or anyone's for
+-- officers).
+function Events.Save(key, fields)
+    if key then
+        local item = Events.Find(key)
+        if not item then
+            return false, "That event is over or was removed."
+        end
+        if item.creator ~= ns.MyGUID() then
+            local values, err = Fields(fields)
+            if not values then
+                return false, err
+            end
+            return OfficerChange(item, values)
+        end
+        return Events.SaveOwn(item.gig.id, fields)
+    end
+    return Events.SaveOwn(nil, fields)
+end
+
+-- Creates or edits (id given) one of our own events.
+function Events.SaveOwn(id, fields)
+    if not ns.IsMemberPlus() and not id then
+        return false, "Initiates can't create events yet. Ask a Member or an officer."
+    end
+    local record, err = Own()
+    if not record then
+        return false, err
+    end
+    local values, problem = Fields(fields)
+    if not values then
+        return false, problem
+    end
+    local gig
+    for _, existing in ipairs(record.gg) do
+        if existing.id == id then
+            gig = existing
+        end
+    end
+    if not gig then
+        Events.Tidy(record)
+        if #record.gg >= ns.LIMITS.gigs then
+            return false, ("You can have %d events at once. Remove an old one first."):format(ns.LIMITS.gigs)
+        end
+        local nextID = 1
+        for _, existing in ipairs(record.gg) do
+            nextID = math.max(nextID, existing.id + 1)
+        end
+        gig = { id = nextID, ad = {} }
+        table.insert(record.gg, gig)
+    end
+    -- newer than any officer's change, so the creator's edit shows
+    local change = Events.OfficerChanges()[Events.Key(ns.MyGUID(), gig)]
+    gig.t = math.max(Lib.Now(), change and change.t + 1 or 0)
+    for _, field in ipairs(EDITABLE) do
+        gig[field] = values[field]
+    end
+    gig.cx = false
+    ns.Touch(record, "G")
+    return true, Events.Key(ns.MyGUID(), gig)
+end
+
+local function OwnGig(id)
+    local record = Own()
+    for i, gig in ipairs(record and record.gg or {}) do
+        if gig.id == id then
+            return record, gig, i
+        end
+    end
+end
+
+-- Removes an event for everyone: ours, or anyone's for officers.
+function Events.Remove(key)
+    local item = Events.Find(key)
+    if not item then
+        return false, "That event is over or was removed."
+    end
+    if item.creator ~= ns.MyGUID() then
+        return OfficerChange(item, nil, true)
+    end
+    local id = item.gig.id
+    local record, _, index = OwnGig(id)
+    if not index then
+        return false, "That event isn't yours."
+    end
+    table.remove(record.gg, index)
+    for i = #(record.gx or {}), 1, -1 do
+        if record.gx[i].id == id then
+            table.remove(record.gx, i)
+        end
+    end
+    ns.Touch(record, "G")
+    return true
+end
+
+-- Attendance: the guild members in our group right now.
+function Events.TakeAttendance(id)
+    local record, gig = OwnGig(id)
+    if not gig then
+        return false, "That event isn't yours."
+    end
+    local present, seen = {}, {}
+    local function Add(guid)
+        if guid and not seen[guid] and ns.Members()[guid] and #present < ns.LIMITS.attendance then
+            seen[guid] = true
+            present[#present + 1] = guid
+        end
+    end
+    Add(ns.MyGUID())
+    local raid = Lib.Plain(ns.Try(IsInRaid)) == true
+    local count = Lib.Plain(ns.Try(GetNumGroupMembers)) or 0
+    for i = 1, count do
+        local unit = raid and ("raid" .. i) or ("party" .. i)
+        Add(Lib.Plain(ns.Try(UnitGUID, unit)))
+    end
+    gig.ad, gig.t = present, Lib.Now()
+    ns.Touch(record, "G")
+    return true, #present
+end
+
+-- Signs us up (status from ns.STATUS) as role 1-3, or removes our sign-up
+-- (status nil). Changing role or coming back from tentative/no takes a new
+-- place in line.
+function Events.SignUp(key, role, status)
+    local record, err = Own()
+    if not record then
+        return false, err
+    end
+    for i, signup in ipairs(record.su) do
+        if signup.g == key then
+            if not status then
+                table.remove(record.su, i)
+            else
+                if signup.r ~= role or signup.s ~= status then
+                    if status == ns.STATUS.yes and (signup.s ~= ns.STATUS.yes or signup.r ~= role) then
+                        signup.t = Lib.Now()
+                    end
+                    signup.r, signup.s = role, status
+                end
+            end
+            ns.Touch(record, "S")
+            return true
+        end
+    end
+    if not status then
+        return true
+    end
+    Events.TidySignups(record)
+    if #record.su >= ns.LIMITS.signups then
+        table.remove(record.su, 1)
+    end
+    table.insert(record.su, { g = ns.Clip(key, ns.LIMITS.gigKey), r = role, s = status, t = Lib.Now() })
+    ns.Touch(record, "S")
+    return true
+end
+
+-- Our own events that are over, or that an officer removed.
+function Events.Tidy(record)
+    local now = Lib.Now()
+    local live = {}
+    local changes = Events.OfficerChanges()
+    local me = ns.MyGUID()
+    for i = #(record.gg or {}), 1, -1 do
+        local gig = record.gg[i]
+        local keep = (#(gig.ad or {}) > 0) and KEEP_ATTENDED or KEEP_AFTER
+        local change = me and changes[Events.Key(me, gig)]
+        if gig.at + keep < now or gig.cx or (change and change.x and change.t > gig.t) then
+            table.remove(record.gg, i)
+        else
+            live[gig.id] = true
+        end
+    end
+    for i = #(record.gx or {}), 1, -1 do
+        if not live[record.gx[i].id] then
+            table.remove(record.gx, i)
+        end
+    end
+end
+
+function Events.TidySignups(record)
+    local live = {}
+    for _, item in ipairs(Events.All()) do
+        live[item.key] = true
+    end
+    for i = #(record.su or {}), 1, -1 do
+        local signup = record.su[i]
+        if not live[signup.g] and signup.t < Lib.Now() - 2 * ns.DAY then
+            table.remove(record.su, i)
+        end
+    end
+end
+
+-- Reminders ------------------------------------------------------------------------------------
+
+local reminded = {}
+
+function Events.CheckReminders(atLogin)
+    if not ns.settings.gigs.reminders then
+        return
+    end
+    local now = Lib.Now()
+    for _, item in ipairs(Events.All()) do
+        local gig = item.gig
+        if not gig.cx and gig.at > now then
+            local lineup = Events.Lineup(item)
+            local mine = lineup.mine
+            if mine and mine.status ~= ns.STATUS.no then
+                if atLogin and gig.at - now < ns.DAY and not reminded[item.key .. ":login"] then
+                    reminded[item.key .. ":login"] = true
+                    ns.Print("Event coming up: %s, %s (%s, %s).", ns.Paint("acid", gig.ti), ns.When(gig.at), Events.ROLE_NAMES[mine.role], Events.STATUS_NAMES[mine.status])
+                end
+                if gig.at - now <= REMIND_BEFORE and not reminded[item.key .. ":soon"] then
+                    reminded[item.key .. ":soon"] = true
+                    local text = ("%s starts in %d min."):format(ns.Paint("acid", gig.ti), math.max(1, math.floor((gig.at - now) / 60)))
+                    if ns.UI and ns.UI.Toast then
+                        ns.UI.Toast(ns.MEDIA .. "Tabard64", text)
+                    end
+                    ns.Print(text)
+                end
+            end
+        end
+    end
+end
+
+local function TidyOwn()
+    local record = ns.MyRecord()
+    if record then
+        local before = #(record.gg or {})
+        Events.Tidy(record)
+        if #(record.gg or {}) ~= before then
+            ns.Touch(record, "G")
+        end
+    end
+end
+
+ns.On("DataChanged", function()
+    ns.Debounce("TidyEvents", 10, TidyOwn)
+end)
+
+ns.On("Ready", function()
+    TidyOwn()
+    C_Timer.After(30, function()
+        Events.CheckReminders(true)
+    end)
+    C_Timer.NewTicker(60, function()
+        Events.CheckReminders(false)
+    end)
+end)

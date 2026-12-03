@@ -1,0 +1,734 @@
+-- Recruit.lua: recruitment the SDM way. Members+ invite good players met in
+-- parties and pug dungeons, so the addon helps right there:
+--   Run scout: when a group breaks up or a dungeon run ends, inviters see the
+--     unguilded players from it, with Invite and Whisper buttons;
+--   invites are noted (who invited whom, and where they met) in the
+--     inviter's record, whatever way they invited (button, menu, /ginvite);
+--   joins and departures come from chat and the guild event log;
+--   the Fresh Monkey Board, recruiter stats, the welcome kit, and the 5 Flea
+--   Points an inviter earns when a recruit stays a week.
+local _, ns = ...
+local Lib = LibGuildSync
+
+local Recruit = {}
+ns.Recruit = Recruit
+
+local INVITE_MATCH_BEFORE = 3 * ns.DAY  -- an invite this long before a join counts for it
+local LOG_INTERVAL = 600
+local FRESH_DAYS = 14
+
+local function Plain(value)
+    return Lib.Plain(value)
+end
+
+-- Names ------------------------------------------------------------------------------------------
+
+-- "Alice Smith" (WoW Forever names have a surname; no realm).
+function Recruit.Clean(name)
+    if type(name) ~= "string" then
+        return nil
+    end
+    name = name:match("|h%[(.-)%]|h") or name
+    name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    name = strtrim(name:match("^([^%-]+)") or name)
+    if name == "" then
+        return nil
+    end
+    return name
+end
+
+local function Key(name)
+    name = Recruit.Clean(name)
+    return name and name:lower()
+end
+Recruit.Key = Key
+
+-- A unit's full name: first name and surname on WoW Forever.
+function ns.UnitFullName(unit)
+    local first, second = ns.Try(UnitName, unit)
+    first, second = Plain(first), Plain(second)
+    if type(first) ~= "string" or first == "" or first == UNKNOWNOBJECT then
+        return nil
+    end
+    if type(second) == "string" and second ~= "" and C_PlayerInfo and C_PlayerInfo.ShouldDisplaySurname ~= nil then
+        return first .. " " .. second
+    end
+    return first
+end
+
+-- Joins and departures ---------------------------------------------------------------------------
+
+function Recruit.Joins()
+    return ns.state.joins
+end
+
+local function RecordJoin(name, when, source, inviter)
+    local key = Key(name)
+    if not key or not when then
+        return
+    end
+    local joins = ns.state.joins
+    local join = joins[key]
+    local departed = ns.state.departures[key]
+    if join and departed and departed > join.j and when > departed + 60 then
+        join = nil -- came back: a new membership
+    end
+    if join then
+        if math.abs(join.j - when) < 2 * ns.DAY then
+            join.j = math.min(join.j, when)
+        end
+        join.inv = join.inv or inviter
+        if source == "log" and join.src ~= "log" then
+            join.src = "log"
+        end
+    else
+        join = { n = Recruit.Clean(name), j = when, inv = inviter, src = source }
+        joins[key] = join
+        ns.Fire("MemberJoined", join)
+    end
+    return join
+end
+
+local function RecordDeparture(name, when)
+    local key = Key(name)
+    if key then
+        ns.state.departures[key] = math.max(ns.state.departures[key] or 0, when)
+    end
+end
+
+-- Chat: "Alice Smith has joined the guild." and friends.
+local function PatternOf(format)
+    if type(format) ~= "string" then
+        return nil
+    end
+    -- "%s" and "%1$s" become captures; everything else is matched as is
+    local pattern = format:gsub("%%%d?%$?s", "\001")
+    pattern = pattern:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+    pattern = pattern:gsub("\001", "(.-)")
+    return "^" .. pattern .. "$"
+end
+
+local PATTERNS
+local function Patterns()
+    if not PATTERNS then
+        PATTERNS = {
+            join = PatternOf(ERR_GUILD_JOIN_S),
+            leave = PatternOf(ERR_GUILD_LEAVE_S),
+            remove = PatternOf(ERR_GUILD_REMOVE_SS),
+        }
+    end
+    return PATTERNS
+end
+
+local recentInvites = {}  -- [key] = time we invited them, this session
+
+ns.OnGameEvent("CHAT_MSG_SYSTEM", function(message)
+    message = Plain(message)
+    if type(message) ~= "string" then
+        return
+    end
+    local patterns = Patterns()
+    local now = Lib.Now()
+    local joined = patterns.join and message:match(patterns.join)
+    if joined then
+        local join = RecordJoin(joined, now, "chat")
+        Recruit.ResolveInviters()
+        local key = Key(joined)
+        if key and recentInvites[key] and now - recentInvites[key] < 3600 then
+            if ns.UI and ns.UI.ShowWelcomeSayHi then
+                ns.UI.ShowWelcomeSayHi(Recruit.Clean(joined))
+            end
+        end
+        ns.Fire("RecruitsChanged", join)
+        return
+    end
+    local left = patterns.leave and message:match(patterns.leave)
+    if left then
+        RecordDeparture(left, now)
+        ns.Fire("RecruitsChanged")
+        return
+    end
+    if patterns.remove then
+        local removed = message:match(patterns.remove)
+        if removed then
+            RecordDeparture(removed, now)
+            ns.Fire("RecruitsChanged")
+        end
+    end
+end)
+
+-- The guild event log: who invited whom, joins and departures, with how long
+-- ago (rounded down to the hour).
+local logInvites = {}  -- [key] = { by = name, t }
+
+function Recruit.ReadLog()
+    if not GetNumGuildEvents or not GetGuildEventInfo then
+        return
+    end
+    local count = Plain(ns.Try(GetNumGuildEvents))
+    if type(count) ~= "number" then
+        return
+    end
+    local now = Lib.Now()
+    for index = 1, count do
+        local kind, p1, p2, _, years, months, days, hours = ns.Try(GetGuildEventInfo, index)
+        kind, p1, p2 = Plain(kind), Plain(p1), Plain(p2)
+        local age = (Plain(years) or 0) * 365 * ns.DAY + (Plain(months) or 0) * 30 * ns.DAY + (Plain(days) or 0) * ns.DAY + (Plain(hours) or 0) * 3600
+        local when = now - age
+        if kind == "invite" and p1 and p2 then
+            local key = Key(p2)
+            if key and (not logInvites[key] or logInvites[key].t < when) then
+                logInvites[key] = { by = Recruit.Clean(p1), t = when }
+            end
+        elseif kind == "join" and p1 then
+            RecordJoin(p1, when, "log")
+        elseif kind == "quit" and p1 then
+            RecordDeparture(p1, when)
+        elseif kind == "remove" and p2 then
+            RecordDeparture(p2, when)
+        end
+    end
+    Recruit.ResolveInviters()
+    ns.Fire("RecruitsChanged")
+end
+
+local logAsked = -LOG_INTERVAL
+function Recruit.AskLog()
+    if QueryGuildEventLog and GetTime() - logAsked > 60 then
+        logAsked = GetTime()
+        ns.Try(QueryGuildEventLog)
+    end
+end
+ns.OnGameEvent("GUILD_EVENT_LOG_UPDATE", function()
+    ns.Debounce("ReadGuildLog", 1, Recruit.ReadLog)
+end)
+
+-- Who invited each recruit: the guild log first, then the invites members'
+-- addons noted. Also finds each recruit's GUID and level at joining.
+function Recruit.ResolveInviters()
+    local records = ns.Records()
+    local members = ns.Members()
+    for key, join in pairs(ns.state.joins) do
+        if not join.g then
+            local guid = ns.FindMember(join.n)
+            if guid then
+                join.g = guid
+                join.l0 = members[guid] and members[guid].l
+            end
+        end
+        if not join.ig then
+            local logged = logInvites[key]
+            if logged and logged.t <= join.j + 3600 and logged.t >= join.j - INVITE_MATCH_BEFORE then
+                join.inv = logged.by
+                join.ig = ns.FindMember(logged.by)
+            end
+        end
+        if not join.ig then
+            local best
+            for guid, record in pairs(records) do
+                for _, invite in ipairs(record.ri or {}) do
+                    if Key(invite.nm) == key and invite.t <= join.j + 3600 and invite.t >= join.j - INVITE_MATCH_BEFORE then
+                        if not best or invite.t > best.t then
+                            best = { guid = guid, t = invite.t, w = invite.w }
+                        end
+                    end
+                end
+            end
+            if best then
+                join.ig = best.guid
+                join.inv = ns.NameOf(best.guid)
+                join.w = join.w or best.w
+            end
+        elseif not join.w then
+            local record = records[join.ig]
+            for _, invite in ipairs(record and record.ri or {}) do
+                if Key(invite.nm) == key then
+                    join.w = invite.w
+                end
+            end
+        end
+        -- forget memberships long over
+        local departed = ns.state.departures[key]
+        if join.j < Lib.Now() - 180 * ns.DAY and (not join.g or not members[join.g]) then
+            ns.state.joins[key] = nil
+        elseif departed and departed > join.j and departed < Lib.Now() - 180 * ns.DAY then
+            ns.state.joins[key] = nil
+        end
+    end
+    for key, t in pairs(ns.state.departures) do
+        if t < Lib.Now() - 365 * ns.DAY then
+            ns.state.departures[key] = nil
+        end
+    end
+end
+
+-- Noting our invites -------------------------------------------------------------------------------
+
+local run  -- the current group's unguilded players (see the Run scout below)
+
+local function Where()
+    if run and run.place then
+        return run.place
+    end
+    if Plain(ns.Try(IsInInstance)) then
+        local name = Plain(ns.Try(GetInstanceInfo))
+        if type(name) == "string" then
+            return name
+        end
+    end
+    local zone = Plain(ns.Try(GetRealZoneText))
+    return type(zone) == "string" and zone or nil
+end
+
+function Recruit.NoteInvite(name, guid)
+    name = Recruit.Clean(name)
+    if not name then
+        return
+    end
+    local key = name:lower()
+    recentInvites[key] = Lib.Now()
+    local record = ns.Data.GetOwnRecord(true)
+    if not record then
+        return
+    end
+    record.ri = record.ri or {}
+    if not guid and run then
+        for runGUID, person in pairs(run.people) do
+            if person.n:lower() == key then
+                guid = runGUID
+            end
+        end
+    end
+    for _, invite in ipairs(record.ri) do
+        if invite.nm:lower() == key and Lib.Now() - invite.t < 3600 then
+            invite.t = Lib.Now()
+            ns.Touch(record, "I")
+            return
+        end
+    end
+    table.insert(record.ri, 1, { nm = ns.Clip(name, ns.LIMITS.name), g = guid, t = Lib.Now(), w = Where() and ns.Clip(Where(), ns.LIMITS.where) or nil })
+    while #record.ri > ns.LIMITS.invites do
+        table.remove(record.ri)
+    end
+    ns.Touch(record, "I")
+end
+
+local function HookInvites()
+    if C_GuildInfo and C_GuildInfo.Invite then
+        hooksecurefunc(C_GuildInfo, "Invite", function(name)
+            Recruit.NoteInvite(Plain(name))
+        end)
+    end
+    if GuildInvite then
+        hooksecurefunc("GuildInvite", function(name)
+            Recruit.NoteInvite(Plain(name))
+        end)
+    end
+end
+
+-- "Invite to SDM" on the right-click menus of players.
+local function AddMenus()
+    if not (Menu and Menu.ModifyMenu) then
+        return
+    end
+    local function Extend(owner, root, context)
+        if not ns.CanInviteNow() or type(context) ~= "table" then
+            return
+        end
+        local name = context.name and Plain(context.name)
+        if context.unit then
+            if Plain(ns.Try(UnitIsPlayer, context.unit)) ~= true or Plain(ns.Try(UnitIsUnit, context.unit, "player")) == true then
+                return
+            end
+            if Plain(ns.Try(GetGuildInfo, context.unit)) then
+                return
+            end
+            name = ns.UnitFullName(context.unit) or name
+        end
+        if type(name) ~= "string" or name == "" or ns.FindMember(name) then
+            return
+        end
+        root:CreateDivider()
+        root:CreateButton("|cffd4a24cInvite to SDM|r", function()
+            ns.InviteToGuild(name)
+        end)
+    end
+    for _, tag in ipairs({ "MENU_UNIT_PLAYER", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER", "MENU_UNIT_TARGET", "MENU_UNIT_FRIEND", "MENU_UNIT_FOCUS" }) do
+        ns.Try(Menu.ModifyMenu, tag, Extend)
+    end
+end
+
+-- Run scout -------------------------------------------------------------------------------------------
+
+local wasInGroup, wasInInstance = false, false
+
+local function NewRun()
+    return { place = nil, people = {}, started = Lib.Now(), instance = false }
+end
+
+local function ScanGroup()
+    local inGroup = Plain(ns.Try(IsInGroup)) == true
+    local inside = Plain(ns.Try(IsInInstance)) == true
+    if inGroup then
+        run = run or NewRun()
+        if inside then
+            run.instance = true
+            run.place = Where()
+        elseif not run.place then
+            run.place = Where()
+        end
+        local raid = Plain(ns.Try(IsInRaid)) == true
+        local count = Plain(ns.Try(GetNumGroupMembers)) or 0
+        for i = 1, count do
+            local unit = raid and ("raid" .. i) or ("party" .. i)
+            local guid = Plain(ns.Try(UnitGUID, unit))
+            if guid and guid ~= ns.playerGUID and Plain(ns.Try(UnitIsPlayer, unit)) == true then
+                local guild = Plain(ns.Try(GetGuildInfo, unit))
+                local name = ns.UnitFullName(unit)
+                if name and not guild and not ns.Members()[guid] then
+                    local _, class = ns.Try(UnitClass, unit)
+                    run.people[guid] = run.people[guid] or { n = name, c = Plain(class), t = Lib.Now() }
+                    run.people[guid].l = Plain(ns.Try(UnitLevel, unit))
+                    run.people[guid].w = run.place
+                elseif guild and run.people[guid] then
+                    run.people[guid] = nil -- someone guilded them meanwhile
+                end
+            end
+        end
+    end
+
+    local endedGroup = wasInGroup and not inGroup
+    local leftInstance = wasInInstance and not inside and inGroup
+    wasInGroup, wasInInstance = inGroup, inside
+    if (endedGroup or leftInstance) and run and next(run.people) then
+        Recruit.FinishRun()
+    end
+    if endedGroup then
+        run = nil
+    end
+end
+
+-- The candidates of the last run: { { guid, n, c, l, w } }.
+function Recruit.Candidates(source)
+    local list = {}
+    for guid, person in pairs((source or {}).people or {}) do
+        if not ns.Members()[guid] then
+            list[#list + 1] = { guid = guid, n = person.n, c = person.c, l = person.l, w = person.w }
+        end
+    end
+    table.sort(list, function(a, b)
+        return a.n < b.n
+    end)
+    return list
+end
+
+function Recruit.FinishRun()
+    if not run or run.shown then
+        return
+    end
+    run.shown = true
+    local saved = { place = run.place, at = Lib.Now(), people = {} }
+    for guid, person in pairs(run.people) do
+        saved.people[guid] = person
+    end
+    ns.state.lastRun = saved
+    if ns.settings.scout and ns.CanInviteNow() and ns.UI and ns.UI.ShowScout then
+        local list = Recruit.Candidates(saved)
+        if #list > 0 then
+            ns.UI.ShowScout(list, saved.place)
+        end
+    end
+end
+
+function Recruit.ShowLastRun()
+    local saved = ns.state.lastRun
+    local list = Recruit.Candidates(saved)
+    if #list == 0 then
+        ns.Print("No unguilded players from your last group.")
+        return
+    end
+    if ns.UI and ns.UI.ShowScout then
+        ns.UI.ShowScout(list, saved.place)
+    end
+end
+
+for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+    ns.OnGameEvent(event, function()
+        ns.Debounce("ScanGroup", 1, ScanGroup)
+    end)
+end
+ns.OnGameEvent("ENCOUNTER_END", function()
+    ns.Debounce("ScanGroup", 3, ScanGroup)
+end)
+
+-- The Fresh Monkey Board -----------------------------------------------------------------------------
+
+-- Recruits of the last two weeks still in the guild: { { guid, name, j,
+-- days, inviter, ig, w, l0, level, online, lo, daysLeft, awarded, alt,
+-- altOf } }. alt: in the Alt rank or linked to a main (earns no FP);
+-- altOf: that main.
+function Recruit.FreshMonkeys()
+    local list = {}
+    local now = Lib.Now()
+    local members = ns.Members()
+    for _, join in pairs(Recruit.Joins()) do
+        local member = join.g and members[join.g]
+        if member and join.j > now - FRESH_DAYS * ns.DAY then
+            local days = ns.Days(now - join.j)
+            local main = ns.MainOf(join.g)
+            list[#list + 1] = {
+                alt = not ns.IsMain(join.g), altOf = main ~= join.g and main or nil,
+                guid = join.g, name = join.n, j = join.j, days = days, inviter = join.inv, ig = join.ig, w = join.w,
+                l0 = join.l0, level = member.l, online = member.on, lo = member.lo,
+                daysLeft = math.max(0, ns.Fleas.RECRUIT_DAYS - days),
+                awarded = ns.Fleas.HasRecruitAward(join.g),
+            }
+        end
+    end
+    table.sort(list, function(a, b)
+        return a.j > b.j
+    end)
+    return list
+end
+
+function Recruit.IsFresh(guid)
+    for _, join in pairs(Recruit.Joins()) do
+        if join.g == guid and join.j > Lib.Now() - ns.Fleas.RECRUIT_DAYS * ns.DAY then
+            return true
+        end
+    end
+    return false
+end
+
+-- Join dates and Age --------------------------------------------------------------------------
+
+-- When each member joined (their current membership), from the guild log or
+-- chat this account saw, else from what officers' addons share.
+local joinIndex
+
+function Recruit.ForgetJoinIndex()
+    joinIndex = nil
+end
+
+local function JoinIndex()
+    if joinIndex then
+        return joinIndex
+    end
+    joinIndex = {}
+    for owner, record in pairs(ns.Records()) do
+        if record.jt and ns.IsOfficer(owner) then
+            for _, item in ipairs(record.jt) do
+                joinIndex[item.g] = math.max(joinIndex[item.g] or 0, item.j)
+            end
+        end
+    end
+    for _, join in pairs(Recruit.Joins()) do
+        if join.g then
+            joinIndex[join.g] = join.j
+        end
+    end
+    return joinIndex
+end
+
+function Recruit.JoinedAt(guid)
+    return guid and JoinIndex()[guid]
+end
+
+-- Days in the guild, or nil when the join was before SDM could see it.
+function Recruit.AgeDays(guid)
+    local joined = Recruit.JoinedAt(guid)
+    return joined and ns.Days(Lib.Now() - joined)
+end
+
+-- Officers' addons share the join dates they know, so members who log in
+-- later (after the guild log has moved on) still see everyone's Age.
+function Recruit.PublishJoinDates()
+    if not ns.IsOfficer() then
+        return
+    end
+    local record = ns.MyRecord()
+    if not record then
+        return
+    end
+    local list = {}
+    for _, join in pairs(ns.state.joins) do
+        if join.g and ns.Members()[join.g] and #list < ns.LIMITS.joinDates then
+            list[#list + 1] = { g = join.g, j = join.j }
+        end
+    end
+    table.sort(list, function(a, b)
+        return a.g < b.g
+    end)
+    if not Lib.Same(record.jt or {}, list) then
+        record.jt = list
+        ns.Touch(record, "J")
+    end
+end
+
+-- Recruiter stats ---------------------------------------------------------------------------------------
+
+-- Per inviter (by main): { { main, invited, joined, stayed7, stayed30, places
+-- = { [place] = n }, month } } best first. month: recruits who joined this
+-- month and stayed a week.
+function Recruit.Stats()
+    local now = Lib.Now()
+    local stats = {}
+    local function For(guid)
+        local main = ns.MainOf(guid) or guid
+        local entry = stats[main]
+        if not entry then
+            entry = { main = main, invited = 0, joined = 0, stayed7 = 0, stayed30 = 0, places = {}, month = 0, names = {} }
+            stats[main] = entry
+        end
+        return entry
+    end
+    for guid, record in pairs(ns.Records()) do
+        if ns.Members()[guid] then
+            for _, invite in ipairs(record.ri or {}) do
+                local entry = For(guid)
+                local key = invite.nm:lower()
+                if not entry.names[key] then
+                    entry.names[key] = true
+                    entry.invited = entry.invited + 1
+                end
+                if invite.w then
+                    entry.places[invite.w] = (entry.places[invite.w] or 0) + 1
+                end
+            end
+        end
+    end
+    local thisMonth = date("%Y-%m", now)
+    for _, join in pairs(Recruit.Joins()) do
+        if join.ig and ns.Members()[join.ig] then
+            local entry = For(join.ig)
+            entry.joined = entry.joined + 1
+            local key = join.n:lower()
+            if not entry.names[key] then
+                entry.names[key] = true
+                entry.invited = entry.invited + 1
+            end
+            local here = join.g and ns.Members()[join.g] ~= nil
+            local stayed7 = (here and now - join.j >= 7 * ns.DAY) or (join.g and ns.Fleas.HasRecruitAward(join.g))
+            if stayed7 then
+                entry.stayed7 = entry.stayed7 + 1
+                if date("%Y-%m", join.j) == thisMonth then
+                    entry.month = entry.month + 1
+                end
+            end
+            if here and now - join.j >= 30 * ns.DAY then
+                entry.stayed30 = entry.stayed30 + 1
+            end
+        end
+    end
+    local list = {}
+    for _, entry in pairs(stats) do
+        entry.names = nil
+        list[#list + 1] = entry
+    end
+    table.sort(list, function(a, b)
+        if a.stayed7 ~= b.stayed7 then
+            return a.stayed7 > b.stayed7
+        end
+        if a.joined ~= b.joined then
+            return a.joined > b.joined
+        end
+        return ns.NameOf(a.main) < ns.NameOf(b.main)
+    end)
+    return list
+end
+
+-- This month's Top 5 recruiters (recruits who joined this month and stayed a week).
+function Recruit.MonthTop5()
+    local list = {}
+    for _, entry in ipairs(Recruit.Stats()) do
+        if entry.month > 0 then
+            list[#list + 1] = entry
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.month ~= b.month then
+            return a.month > b.month
+        end
+        return ns.NameOf(a.main) < ns.NameOf(b.main)
+    end)
+    while #list > 5 do
+        table.remove(list)
+    end
+    return list
+end
+
+-- Flea Points for recruits ---------------------------------------------------------------------------------
+
+-- A recruit who stayed a week earns their inviter 5 FP. The inviter's own
+-- client writes it, or an officer's when the inviter isn't around.
+function Recruit.CheckAwards()
+    if not ns.IsMemberPlus() then
+        return
+    end
+    local now = Lib.Now()
+    local me = ns.playerGUID
+    local officer = ns.IsOfficer()
+    for key, join in pairs(ns.state.joins) do
+        local recruit, inviter = join.g, join.ig
+        if recruit and inviter and ns.Members()[recruit] and ns.Members()[inviter] and now - join.j >= ns.Fleas.RECRUIT_DAYS * ns.DAY then
+            local departed = ns.state.departures[key]
+            local rejoined = departed and departed < join.j and departed > join.j - ns.Fleas.REJOIN_DAYS * ns.DAY
+            local isAlt = not ns.IsMain(recruit)
+            if not rejoined and not isAlt and not ns.SameMain(recruit, inviter) and not ns.Fleas.HasRecruitAward(recruit) then
+                if inviter == me or officer then
+                    if ns.Fleas.AwardRecruit(recruit, inviter, join.j) and inviter == me then
+                        ns.Print("%s stayed a week: you earned %s!", join.n, ns.Paint("green", ns.Fleas.RECRUIT_POINTS .. " Flea Points"))
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- The welcome kit ------------------------------------------------------------------------------------------
+
+function Recruit.MyJoin()
+    local name = ns.playerName
+    local key = name and Key(name)
+    return key and ns.state.joins[key]
+end
+
+function Recruit.CheckWelcome()
+    local me = ns.playerGUID
+    if not me or ns.state.welcomed[me] then
+        return
+    end
+    local join = Recruit.MyJoin()
+    ns.state.welcomed[me] = Lib.Now()
+    if join and join.j > Lib.Now() - FRESH_DAYS * ns.DAY and ns.UI and ns.UI.ShowWelcome then
+        ns.UI.ShowWelcome(join)
+    end
+end
+
+-- Starting ----------------------------------------------------------------------------------------------------
+
+ns.On("Ready", function()
+    C_Timer.After(90, Recruit.PublishJoinDates)
+    HookInvites()
+    AddMenus()
+    Recruit.AskLog()
+    C_Timer.After(20, Recruit.CheckWelcome)
+    C_Timer.After(60, Recruit.CheckAwards)
+    C_Timer.NewTicker(LOG_INTERVAL, Recruit.AskLog)
+    C_Timer.NewTicker(1800, Recruit.CheckAwards)
+end)
+for _, event in ipairs({ "DataChanged", "RosterUpdated", "RecruitsChanged" }) do
+    ns.On(event, Recruit.ForgetJoinIndex)
+end
+ns.On("RecruitsChanged", function()
+    ns.Debounce("PublishJoinDates", 60, Recruit.PublishJoinDates)
+end)
+ns.On("RosterUpdated", function()
+    ns.Debounce("ResolveRecruits", 3, function()
+        Recruit.ResolveInviters()
+        ns.Fire("RecruitsChanged")
+    end)
+end)
+ns.On("DataChanged", function()
+    ns.Debounce("ResolveRecruitsData", 5, Recruit.ResolveInviters)
+end)

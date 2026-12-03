@@ -1,0 +1,110 @@
+-- Main.lua: starting up, saving at logout, and the /sdm commands.
+local ADDON_NAME, ns = ...
+local Lib = LibGuildSync
+local F = ns.F
+
+-- Our records are stamped and announced once the guild roster is known.
+local function Ready()
+    if not ns.Roster.ready or not ns.Roster.guildKey then
+        return
+    end
+    local record = ns.Data.GetOwnRecord(true)
+    local ledger = F.Data.GetOwnRecord(true)
+    if not record or not ledger then
+        return
+    end
+    if not ns.Data.IsShareable(record) or record.av ~= ns.VERSION_NUM then
+        ns.Data.TouchOwn(record)
+    end
+    if not F.Data.IsShareable(ledger) or ledger.av ~= F.VERSION_NUM then
+        F.Data.TouchOwn(ledger)
+    end
+    if not ns.ready then
+        ns.ready = true
+        ns.Fire("Ready")
+    end
+end
+
+ns.On("RosterUpdated", function()
+    ns.ForgetRankFlags()
+    Ready()
+end)
+ns.On("GuildChanged", function()
+    ns.ForgetRankFlags()
+end)
+ns.OnGameEvent("GUILD_RANKS_UPDATE", ns.ForgetRankFlags)
+
+local events = CreateFrame("Frame")
+ns.RegisterEvents(events, "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT")
+events:SetScript("OnEvent", function(_, event, name)
+    if event == "ADDON_LOADED" and name == ADDON_NAME then
+        ns.LoadSettings()
+        ns.Data.Load()
+        F.Data.Load()
+    elseif event == "PLAYER_LOGIN" then
+        ns.loginServerTime = Lib.Now()
+        Lib.Start(ns)
+        Lib.Start(F)
+        ns.Try(ns.UI.CreateMinimapButton)
+    elseif event == "PLAYER_LOGOUT" then
+        -- the export reads the records, so it comes before they are packed
+        ns.Try(ns.Export.Write)
+        ns.Data.PackForSave(ns.db)
+        F.Data.PackForSave(F.db)
+    end
+end)
+
+-- /sdm -------------------------------------------------------------------------------------------
+
+local TABS = { news = "news", board = "board", roster = "roster", events = "events", event = "events", gigs = "events", crafters = "crafters", crafts = "crafters",
+    monkeys = "monkeys", fresh = "monkeys", recruits = "monkeys", fleas = "fleas", fp = "fleas", points = "fleas", options = "options", config = "options" }
+
+local function Status()
+    ns.Print("SDM %s · LibGuildSync %s", ns.VERSION, Lib.VERSION)
+    ns.Print("Guild: %s · roster %s · %d members", tostring(ns.Roster.guildKey), ns.Roster.ready and "read" or "not read yet", ns.Roster.total or 0)
+    local records, withAddon = ns.Records(), 0
+    for guid in pairs(ns.Members()) do
+        if records[guid] and (records[guid].t or 0) > 0 then
+            withAddon = withAddon + 1
+        end
+    end
+    ns.Print("Members with SDM: %d · you are %s", withAddon, ns.IsOfficer() and "an officer" or ns.IsMemberPlus() and "a Member+" or "an Initiate")
+    ns.Print("Profiles sync: %s", ns.Sync.Describe and ns.Sync.Describe() or "?")
+    ns.Print("Flea Points sync: %s", F.Sync.Describe and F.Sync.Describe() or "?")
+    ns.Print("Messages waiting: %d%s", ns.Comm.QueueSize() + F.Comm.QueueSize(), (ns.Comm.IsPaused() and " (paused: boss fight or PvP match)") or "")
+    ns.Print("Map dots: %s", ns.Map.available and "on" or "off (HereBeDragons didn't load)")
+end
+
+local function Help()
+    ns.Print("/sdm: open or close the window")
+    ns.Print("/sdm news | board | roster | events | crafters | monkeys | fleas | options: open a tab")
+    ns.Print("/sdm scout: unguilded players from your last group")
+    ns.Print("/sdm welcome: show the welcome kit")
+    ns.Print("/sdm sync: ask the guild for anything you're missing")
+    ns.Print("/sdm status: sync and version details")
+end
+
+SLASH_SDM1 = "/sdm"
+SlashCmdList.SDM = function(text)
+    local command = strtrim((text or ""):lower())
+    if command == "" then
+        ns.UI.Toggle()
+    elseif TABS[command] then
+        ns.UI.Open(TABS[command])
+    elseif command == "status" then
+        Status()
+    elseif command == "scout" then
+        ns.Recruit.ShowLastRun()
+    elseif command == "welcome" then
+        ns.UI.ShowWelcome(ns.Recruit.MyJoin())
+    elseif command == "sync" then
+        ns.Sync.SendHello(true)
+        F.Sync.SendHello(true)
+    elseif command == "debug" then
+        ns.debugEnabled = not ns.debugEnabled
+        F.debugEnabled = ns.debugEnabled
+        ns.Print("Debug messages %s.", ns.debugEnabled and "on" or "off")
+    else
+        Help()
+    end
+end

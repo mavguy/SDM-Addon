@@ -1,0 +1,137 @@
+# SDM: the Sonic Death Monkey guild addon
+
+A custom guild addon for Sonic Death Monkey on World of Warcraft: Forever ([sdmguild.com](https://www.sdmguild.com)).
+The look follows sdmguild.com: charcoal surfaces, thin lines, bone-white text and one acid-green accent.
+
+## Install
+
+SDM is two addon folders, and the game needs both:
+
+| Folder | What it is |
+|---|---|
+| `SDM` | The Sonic Death Monkey addon |
+| `LibGuildSync` | The sync library SDM runs on (MIT, by Nedyar, unchanged) |
+
+### By hand
+
+1. On this page, click **Code → Download ZIP**, then unzip it.
+2. Open the unzipped folder (`SDM-Addon-main`). Copy the **`SDM`** and **`LibGuildSync`** folders into
+   `World of Warcraft\_forever_\Interface\AddOns\` (make the `AddOns` folder if it isn't there).
+3. Check the folders landed in the right place: you should have
+   `...\AddOns\SDM\SDM.toc` and `...\AddOns\LibGuildSync\LibGuildSync.toc`,
+   not `...\AddOns\SDM-Addon-main\SDM\...`.
+4. Start the game. At character select, open **AddOns** and make sure **SDM** and **LibGuildSync** are ticked.
+5. In game, type **`/sdm`** or click the tabard on the minimap.
+
+### With PowerShell
+
+This downloads the latest version and copies both folders into the game. If the game is installed
+somewhere else, change the `$wow` line.
+
+```powershell
+$wow = "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns"
+$zip = "$env:TEMP\SDM-Addon.zip"
+Invoke-WebRequest "https://github.com/mavguy/SDM-Addon/archive/refs/heads/main.zip" -OutFile $zip
+Expand-Archive $zip "$env:TEMP\SDM-Addon" -Force
+New-Item -ItemType Directory -Force $wow | Out-Null
+foreach ($f in "SDM", "LibGuildSync") {
+    Remove-Item "$wow\$f" -Recurse -Force -ErrorAction SilentlyContinue
+    Copy-Item "$env:TEMP\SDM-Addon\SDM-Addon-main\$f" "$wow\$f" -Recurse
+}
+Get-ChildItem $wow -Directory | Where-Object Name -in "SDM", "LibGuildSync"
+```
+
+### Updating
+
+Do the same again, replacing both folders, then `/reload` in game (or restart it). Your settings and
+the guild's data are kept: they live in the game's `WTF` folder, not in the addon folders.
+
+### Trouble?
+
+- **SDM doesn't show in the AddOns list**: the folders are one level too deep (see step 3).
+- **"Out of date" in the AddOns list**: tick **Load out of date AddOns**.
+- **The rest of the guild doesn't show**: each member shares their own data, so guildmates appear as they
+  install SDM and log in. `/sdm status` shows what has synced.
+
+## What's in it
+
+| Tab | What it does |
+|---|---|
+| News | Guild news feed: dings, deaths, epics, first boss kills, profession milestones and new members. Each member picks how each kind shows up for them (pop-up, chat line, feed only, hidden) and whether their own are shared. By default dings are a chat line, epics are feed only, and deaths aren't shared. |
+| Officer Board | **Officers only**: the last tab, shown to Officer+ ranks. Officers post (new and edited posts pop up at login for officers), set the welcome kit's text (the website and Discord links are always SDM's), and review the **Initiates**: each one's level, Age in days, who invited them and when they were last seen, sortable, for promotion. Posts aren't shown to Members or sent to the website, though, like all SDM data, they travel in the guild's hidden addon messages. |
+| Roster | Every member with level, spec, guild rank and Age (days in the guild), sortable by column and filterable by name or note, rank, class, SDM installed or not, and online. Mains and alts are linked. Each profile shows talent points in each tree and the spec (Auto, or picked by tree name; druids pick Feral DPS or Feral Tank), professions, Notes and Flea Points, and a Gear view laid out like the character sheet (quality borders, and their 3D model while they're nearby). **Set as main** marks the character you're on as your main; the button then becomes **Link alts**, where you type an alt's name and the guild roster's matches drop down as you type, like the mail window. Officers can link alts to anyone's main. |
+| Events | Raids, dungeons and guild events with tank, healer and DPS slots, a waitlist that moves up on its own, attendance and reminders. **Sign up** opens a small window: pick your role and Will attend or Maybe (your last role is remembered); after that the button reads **Change sign-up**, which can also remove it. **Edit** is for the event's creator and officers, and holds **Remove event**. A new event goes into the game's calendar by itself when the creator's rank can make guild events; edits and removals follow there, answers there and in SDM stay in step, and members without SDM who answer in the calendar show in the lineup. "Link in chat" posts a clickable event link. |
+| Crafters | What SDM can make: pick a profession to see its recipes, or search. Each recipe's name is in its item's quality colour, with the level needed to use the item. **Usable** keeps only what the character you're on can use (its level, and the armour and weapons its class can wear and wield). Pick a recipe to see who can make it and whisper them. |
+| Fresh Monkeys | The Fresh Monkey Board (recruits of the last two weeks, who invited them and where they met) and recruiter stats with a monthly Top 5. |
+| Flea Points | Standings of mains (sortable, filterable) and each member's history. Officers add or remove points with a reason, and undo entries with a reason; undone entries stay visible. |
+| Options | Your own choices for news, times (server time or your own), the map, pop-ups and the website export. |
+
+In the game's own guild window:
+- **SDM button** under Blizzard's side tabs: opens the SDM window, like `/sdm`. It shares the tab list Guild Professions & Recipes uses, so their buttons stack instead of overlapping.
+- **Roster columns** in the expanded roster: SDM installed (tick or cross), spec, Age and Flea Points.
+- **SDM profile** docked beside the member card: spec and talents, gear, Notes, Age and Flea Points.
+
+Elsewhere in the game:
+- **Item tooltips** show which SDM members can craft the item.
+- **Event links** in guild, party, raid and whisper chat open the event in SDM when clicked (members without SDM see plain text).
+
+Also:
+- **Run scout**: after a pug or a dungeon run, Members+ get a card of the unguilded players from the group, with Invite and Whisper buttons.
+- **Invite to SDM** on the right-click menu of players.
+- **Welcome kit** for new members, with the website and Discord links ready to copy, and a "welcome them in guild chat" button for their inviter.
+- **Notes** are the guild's own public notes: editing them in SDM changes the note in the game's guild window, and the other way round. The game allows 31 characters and needs the rank permission "Edit Public Note".
+- **Age** comes from the guild event log and guild chat. Officers' addons share the join dates they know, so members who log in later see them too. Anyone whose join SDM never saw shows "-".
+- **Monkey dots**: guildmates on the world map and minimap, drawn with HereBeDragons so they also show on OpenMap and other map addons. Members without SDM show as zone badges. Alt+click the world map to set a rally point.
+
+### Flea Points
+
+Members+ (any rank that can invite) earn Flea Points (FP). Points live on each member's main, and alts share their main's points: anything earned on an alt counts for the main once it's linked. The Flea Points board lists mains only.
+
+A character is an alt when an officer links it to a main (this beats everything else), when its main links it (Roster > Link alts), when its public note says "alt of Name", or when it's in a guild rank named Alt. An alt that runs SDM agrees before a main's link counts, so nobody can claim someone else's points: on the same account it agrees by itself, and on another account it's asked once. The Flea Points tab tells officers how many in the Alt rank still need linking. Alts still show on the Fresh Monkey Board, marked "no FP".
+- **5 FP** to the inviter when a recruit is still in SDM after a week. There's no reward for recruiting an alt (yours or anyone's, even if linked later, and anyone in the Alt rank), or someone who left SDM less than 90 days before.
+- **Officers** add or remove points for anything else, with a reason everyone can see, and can undo entries.
+- Points are as trustworthy as the guild: every entry shows who wrote it, and the rules are checked by
+  each reader, but someone who edits their own addon files could still try to forge entries. Officers
+  can see and undo any entry.
+- **Spending**: Flea Points will be used to spend on future raid content when the raid is specified as a Flea Point raid (bidding). More ways to earn are coming, starting with boss kills in level 50-60 dungeons and raids when the group is at least 70% SDM.
+
+Officer means the Guild Master, any rank that can read officer chat, and any rank above one that can.
+Members+ means every rank that can invite to the guild; Initiates can't.
+
+## How it works
+
+The game doesn't share other players' data, so each member's addon shares their own. Each member
+owns one record (profile, news, posts, events, sign-ups, invites), and LibGuildSync keeps everyone's
+copy the same over hidden guild messages. These messages pause during boss fights and PvP matches,
+and a fully synced guild costs one message at login. Flea Points travel on a channel of their own.
+Entries are only ever added, and they only count when their rules check out for the reader.
+Members without the addon still appear wherever the game's roster allows.
+
+What the addon can't do on Forever: read combat data (Midnight's addon rules close the combat log),
+talk to websites directly (hence the optional uploader), or show someone's exact position without
+their addon.
+
+## Website (optional)
+
+Turn on **Website export** in Options and SDM writes a snapshot of the guild's SDM data at logout.
+The **SDM Uploader** (`Uploader\`) sends it to sdmguild.com. One member running it is enough.
+The site's receiving end is a draft in `Website\`, waiting on a decision about storage.
+
+## Commands
+
+`/sdm`, `/sdm news | board | roster | events | crafters | monkeys | fleas | options`, `/sdm scout`,
+`/sdm welcome`, `/sdm sync`, `/sdm status`, `/sdm debug`.
+
+## Tests
+
+From this folder, with Lua 5.1: `lua5.1 Tests/run.lua`. The tests run simulated members in a simulated guild:
+sync, talents and specs, Notes, crafters, news toggles and defaults, board permissions, event waitlists,
+the date and time pickers, server time, Flea Points rules and undo, recruit rewards and Age, saving,
+the export, opening every tab, Roster and Flea Points sorting and filtering, the Alt rank and officers'
+alt links, epic items loading, item tooltips, the game's calendar (a simulated one), chat links, and
+the SDM button, roster columns and member card in a simulated guild window, the sign-up window, officers'
+edits to events, Link alts with name suggestions, and the Crafters filters. The website draft's tests: `cd Website && node --test`.
+
+## License
+
+MIT (see `LICENSE`). Bundled libraries keep their own licenses; see `CREDITS.md`.
