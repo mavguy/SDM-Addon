@@ -16,4 +16,4 @@ Ideas, not code, came from GuildHub (GPL) and GuildDB (no license stated; the si
 officer event edits), Boogies Guild Suite (no license stated; the character-sheet gear view and the
 profile docked beside the member card), and The Gooner Journeys (with Boogies: the update reminder).
 
-Artwork: the guild crest and mascot are Sonic Death Monkey's own, from sdmguild.com.
+Artwork: the guild mascot are Sonic Death Monkey's own, from sdmguild.com. Inspired by the Monkey King (Sun Wukong) from the stage production Monkey: Journey to the West, designed by Jamie Hewlett. 
