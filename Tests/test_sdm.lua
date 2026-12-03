@@ -1004,6 +1004,57 @@ crafterTab.sort.key, crafterTab.sort.desc = "name", false
 alice.env.C_Item.GetItemInfo, alice.env.C_Item.GetItemInfoInstant = itemInfo, itemInstant
 Errors(world, "crafters")
 
+H.section("Crafters: gathering left out, and a window that names its profession differently")
+local eve = Client(world, "Eve Skinner", { rank = "Member", rankIndex = 2 })
+world:Login(eve)
+world:RunFor(60)
+eve.professions[1] = { sl = 393, r = 200, m = 225, spell = 8613 }
+eve.professions[2] = { sl = 165, r = 120, m = 150, spell = 2108, hasRecipes = true }
+world:FireEvent(eve, "SKILL_LINES_CHANGED")
+world:RunFor(5)
+-- the window calls Leatherworking by a child ID (2880) with no parent, and marks nothing learned
+world:OpenProfession(eve, 165, { 3816, 3817 }, { 3816 })
+local TS = eve.env.C_TradeSkillUI
+TS.GetChildProfessionInfo = function()
+    return { professionID = 2880, professionName = "Classic Leatherworking" }
+end
+TS.GetBaseProfessionInfo = function()
+    return { professionID = 2880, professionName = "Classic Leatherworking" }
+end
+local realInfo = TS.GetRecipeInfo
+TS.GetRecipeInfo = function(id)
+    local info = realInfo(id)
+    if info then
+        info.learned = false
+    end
+    return info
+end
+eve.env.IsPlayerSpell = function(id)
+    return id == 3816
+end
+eve.ns.Crafters.ScanOpenProfession()
+world:RunFor(150)
+local evesLW
+for _, prof in ipairs(RecordOf(alice, eve).pr or {}) do
+    if prof.sl == 165 then
+        evesLW = prof
+    end
+end
+H.check(evesLW and H.SameList(evesLW.k or {}, { 3816 }), "the recipes are still read (matched by name, learned from the spell book)")
+local hasSkinning = false
+for _, prof in ipairs(alice.ns.Crafters.Professions()) do
+    hasSkinning = hasSkinning or prof.sl == 393
+end
+H.check(not hasSkinning, "Skinning isn't in the Crafters dropdown")
+local onProfile = false
+for _, prof in ipairs(RecordOf(alice, eve).pr or {}) do
+    onProfile = onProfile or prof.sl == 393
+end
+H.check(onProfile, "but still on Eve's profile")
+eve.ns.Crafters.Report()
+H.check(eve.printed[#eve.printed]:find("your professions", 1, true) ~= nil, "/sdm scan reports what was read")
+Errors(world, "scan")
+
 H.section("Alts: Set as main, then Link alts")
 local _, kitGUID = world:AddMember("Kit Alt", nil, { class = "PRIEST", level = 22, rank = "Member", rankIndex = 2 })
 world:RosterChanged()

@@ -14,8 +14,14 @@ ns.Crafters = Crafters
 local TradeSkill = C_TradeSkillUI or {}
 local MILESTONES = { 75, 150, 225, 300 }
 
--- Professions without a recipe window (Herbalism, Skinning, Fishing).
-local NO_RECIPES = { [182] = true, [393] = true, [356] = true }
+-- Gathering professions: shown on profiles, left out of the Crafters tab
+-- (Herbalism, Mining, Skinning, Fishing).
+local GATHERING = { [182] = true, [186] = true, [393] = true, [356] = true }
+local GATHERING_NAMES = { herbalism = true, mining = true, skinning = true, fishing = true }
+
+function Crafters.IsGathering(prof)
+    return GATHERING[prof.sl] == true or (prof.nm ~= nil and GATHERING_NAMES[prof.nm:lower()] == true)
+end
 
 local function Plain(value)
     return Lib.Plain(value)
@@ -103,55 +109,112 @@ local function IsOwnSession()
     return true
 end
 
-local function SessionSkillLine()
-    local info = ns.Try(TradeSkill.GetChildProfessionInfo)
-    if type(info) ~= "table" or not info.professionID or info.professionID == 0 then
-        info = ns.Try(TradeSkill.GetBaseProfessionInfo)
+-- The profession the open window shows, as one of ours (record.pr). The
+-- window names it in several ways depending on the client (the profession,
+-- a per-expansion child of it, or only by name), so every way is tried, and
+-- then the recipes themselves are asked which profession they belong to.
+local function SessionProfession(record, ids)
+    local candidates, names = {}, {}
+    local function Add(id)
+        id = Plain(id)
+        if type(id) == "number" and id > 0 then
+            candidates[#candidates + 1] = id
+        end
     end
-    if type(info) ~= "table" then
-        return nil
+    for _, read in ipairs({ TradeSkill.GetChildProfessionInfo, TradeSkill.GetBaseProfessionInfo }) do
+        local info = ns.Try(read)
+        if type(info) == "table" then
+            Add(info.parentProfessionID)
+            Add(info.professionID)
+            for _, key in ipairs({ "parentProfessionName", "professionName" }) do
+                local name = Plain(info[key])
+                if type(name) == "string" and name ~= "" then
+                    names[#names + 1] = name:lower()
+                end
+            end
+        end
     end
-    local parent = Plain(info.parentProfessionID)
-    if parent and parent > 0 then
-        return parent
+    for i = 1, math.min(#ids, 5) do
+        local info = ns.Try(TradeSkill.GetProfessionInfoByRecipeID, ids[i])
+        if type(info) == "table" then
+            Add(info.parentProfessionID)
+            Add(info.professionID)
+        end
+        local line, _, parent = ns.Try(TradeSkill.GetTradeSkillLineForRecipe, ids[i])
+        Add(parent)
+        Add(line)
     end
-    return Plain(info.professionID)
+    local function Find()
+        for _, id in ipairs(candidates) do
+            for _, prof in ipairs(record.pr or {}) do
+                if prof.sl == id then
+                    return prof
+                end
+            end
+        end
+        -- by name: "Leatherworking", or a child such as "Classic Leatherworking"
+        for _, name in ipairs(names) do
+            for _, prof in ipairs(record.pr or {}) do
+                local own = prof.nm and prof.nm:lower()
+                if own and own ~= "" and (name == own or name:find(own, 1, true)) then
+                    return prof
+                end
+            end
+        end
+    end
+    local prof = Find()
+    if not prof then
+        Crafters.UpdateLevels()
+        prof = Find()
+    end
+    return prof, candidates, names
 end
 
+local function SpellKnown(spellID)
+    local known = IsPlayerSpell or (C_SpellBook and C_SpellBook.IsSpellKnown)
+    return known ~= nil and ns.Try(known, spellID) == true
+end
+
+-- What the last read of a profession window found, for /sdm scan.
+Crafters.lastScan = nil
+
 function Crafters.ScanOpenProfession()
+    local scan = { at = Lib.Now() }
+    Crafters.lastScan = scan
     if not IsOwnSession() then
+        scan.note = "the window isn't ready, or isn't your own profession"
+        -- a big profession can take a moment to load: look again shortly
+        Crafters.retries = (Crafters.retries or 0) + 1
+        if Crafters.retries <= 6 then
+            C_Timer.After(1, function()
+                ns.Debounce("ScanProfession", 0.5, Crafters.ScanOpenProfession)
+            end)
+        end
         return
     end
+    Crafters.retries = 0
     local ids = ns.Try(TradeSkill.GetAllRecipeIDs)
     local filtered = false
     if type(ids) ~= "table" or #ids == 0 then
         ids, filtered = ns.Try(TradeSkill.GetFilteredRecipeIDs), true
     end
     if type(ids) ~= "table" then
+        scan.note = "the game gave no recipe list"
         return
     end
-    local skillLine = SessionSkillLine()
+    scan.listed, scan.filtered = #ids, filtered
     local record = ns.Data.GetOwnRecord(true)
-    if not skillLine or not record then
+    if not record then
+        scan.note = "no record yet (not in a guild?)"
         return
     end
-    local prof
-    for _, p in ipairs(record.pr or {}) do
-        if p.sl == skillLine then
-            prof = p
-        end
-    end
+    local prof, candidates, names = SessionProfession(record, ids)
+    scan.ids, scan.names = table.concat(candidates, ","), table.concat(names, ",")
     if not prof then
-        Crafters.UpdateLevels()
-        for _, p in ipairs(record.pr or {}) do
-            if p.sl == skillLine then
-                prof = p
-            end
-        end
-    end
-    if not prof then
+        scan.note = "the open profession didn't match any of yours"
         return
     end
+    scan.prof = prof.nm or tostring(prof.sl)
     local learned, seen = {}, {}
     if filtered and type(prof.k) == "table" then
         for _, id in ipairs(prof.k) do
@@ -159,14 +222,29 @@ function Crafters.ScanOpenProfession()
             learned[#learned + 1] = id
         end
     end
+    local unflagged = {}
     for _, recipeID in ipairs(ids) do
         local info = ns.Try(TradeSkill.GetRecipeInfo, recipeID)
-        if type(info) == "table" and info.learned and not info.isDummyRecipe and not seen[recipeID] then
-            seen[recipeID] = true
-            learned[#learned + 1] = recipeID
+        if type(info) == "table" and not info.isDummyRecipe and not seen[recipeID] then
+            if info.learned then
+                seen[recipeID] = true
+                learned[#learned + 1] = recipeID
+            else
+                unflagged[#unflagged + 1] = recipeID
+            end
         end
     end
+    -- a window that marks nothing as learned: ask the spell book instead
+    if #learned == 0 then
+        for _, recipeID in ipairs(unflagged) do
+            if SpellKnown(recipeID) then
+                learned[#learned + 1] = recipeID
+            end
+        end
+        scan.spellBook = #learned
+    end
     table.sort(learned)
+    scan.learned = #learned
     if #learned == 0 and type(prof.k) == "table" and #prof.k > 0 then
         return
     end
@@ -177,6 +255,24 @@ function Crafters.ScanOpenProfession()
         prof.k = learned
         ns.Touch(record, "R")
     end
+end
+
+-- /sdm scan: what the last read found, to track down a profession that
+-- doesn't show its recipes.
+function Crafters.Report()
+    Crafters.retries = 0
+    Crafters.ScanOpenProfession()
+    local scan = Crafters.lastScan or {}
+    ns.Print("Profession window: %s", scan.note or ("read " .. (scan.prof or "?")))
+    ns.Print("  recipes listed %s%s, learned %s%s", tostring(scan.listed or 0), scan.filtered and " (filtered list)" or "",
+        tostring(scan.learned or 0), scan.spellBook and " (from the spell book)" or "")
+    ns.Print("  the window calls it: ids [%s] names [%s]", scan.ids or "", scan.names or "")
+    local mine = {}
+    local record = ns.MyRecord()
+    for _, prof in ipairs(record and record.pr or {}) do
+        mine[#mine + 1] = ("%s (%d): %s recipes"):format(prof.nm or "?", prof.sl, prof.k and #prof.k or "no")
+    end
+    ns.Print("  your professions: %s", #mine > 0 and table.concat(mine, "; ") or "none read yet")
 end
 
 -- The directory ------------------------------------------------------------------------------
@@ -207,12 +303,14 @@ function Crafters.Professions()
     local by = {}
     for _, record in pairs(ns.Records()) do
         for _, prof in ipairs(record.pr or {}) do
+          if not Crafters.IsGathering(prof) then
             local entry = by[prof.sl] or { sl = prof.sl, nm = prof.nm or ("Profession " .. prof.sl), crafters = 0 }
             entry.crafters = entry.crafters + 1
             if prof.nm then
                 entry.nm = prof.nm
             end
             by[prof.sl] = entry
+          end
         end
     end
     local list = {}
@@ -341,7 +439,7 @@ function Crafters.Search(text, skillLine, limit, options)
     for guid, record in pairs(ns.Records()) do
         if members[guid] then
             for _, prof in ipairs(record.pr or {}) do
-                if (not skillLine or prof.sl == skillLine) and type(prof.k) == "table" then
+                if (not skillLine or prof.sl == skillLine) and type(prof.k) == "table" and not Crafters.IsGathering(prof) then
                     for _, recipeID in ipairs(prof.k) do
                         local entry = recipes[recipeID]
                         if not entry then

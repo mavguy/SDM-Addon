@@ -82,6 +82,7 @@ local function Help()
     ns.Print("/sdm welcome: show the welcome kit")
     ns.Print("/sdm sync: ask the guild for anything you're missing")
     ns.Print("/sdm status: sync and version details")
+    ns.Print("/sdm scan: with a profession window open, read its recipes again and say what was found")
 end
 
 SLASH_SDM1 = "/sdm"
@@ -93,6 +94,8 @@ SlashCmdList.SDM = function(text)
         ns.UI.Open(TABS[command])
     elseif command == "status" then
         Status()
+    elseif command == "scan" then
+        ns.Crafters.Report()
     elseif command == "scout" then
         ns.Recruit.ShowLastRun()
     elseif command == "welcome" then
