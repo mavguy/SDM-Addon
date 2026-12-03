@@ -1,7 +1,6 @@
 # SDM: the Sonic Death Monkey guild addon
 
 A custom guild addon for Sonic Death Monkey on World of Warcraft: Forever ([sdmguild.com](https://www.sdmguild.com)).
-The look follows sdmguild.com: charcoal surfaces, thin lines, bone-white text and one acid-green accent.
 
 ## Install
 
@@ -52,6 +51,7 @@ the guild's data are kept: they live in the game's `WTF` folder, not in the addo
 - **"Out of date" in the AddOns list**: tick **Load out of date AddOns**.
 - **The rest of the guild doesn't show**: each member shares their own data, so guildmates appear as they
   install SDM and log in. `/sdm status` shows what has synced.
+- **Yell at Bezine**: when in doubt, yell at the flea bag.
 
 ## What's in it
 
@@ -107,30 +107,16 @@ and a fully synced guild costs one message at login. Flea Points travel on a cha
 Entries are only ever added, and they only count when their rules check out for the reader.
 Members without the addon still appear wherever the game's roster allows.
 
-What the addon can't do on Forever: read combat data (Midnight's addon rules close the combat log),
-talk to websites directly (hence the optional uploader), or show someone's exact position without
+What the addon can't do: read combat data, talk to websites directly, see or interact with files/data on your PC, or show someone's exact position without
 their addon.
 
-## Website (optional)
-
-Turn on **Website export** in Options and SDM writes a snapshot of the guild's SDM data at logout.
-The **SDM Uploader** (`Uploader\`) sends it to sdmguild.com. One member running it is enough.
-The site's receiving end is a draft in `Website\`, waiting on a decision about storage.
+## Website (optional, comingsoon)
+TBD feature that will be 100000% optional, and mainly used by Bezine to sync in-game addon data on our website. By default this is OFF, and this wont work without a seperate EXE file that I do not expect anyone to use this without eager willingness.
 
 ## Commands
 
 `/sdm`, `/sdm news | board | roster | events | crafters | monkeys | fleas | options`, `/sdm scout`,
 `/sdm welcome`, `/sdm sync`, `/sdm status`, `/sdm scan` (with a profession window open: read its recipes again and say what was found), `/sdm debug`.
-
-## Tests
-
-From this folder, with Lua 5.1: `lua5.1 Tests/run.lua`. The tests run simulated members in a simulated guild:
-sync, talents and specs, Notes, crafters, news toggles and defaults, board permissions, event waitlists,
-the date and time pickers, server time, Flea Points rules and undo, recruit rewards and Age, saving,
-the export, opening every tab, Roster and Flea Points sorting and filtering, the Alt rank and officers'
-alt links, epic items loading, item tooltips, the game's calendar (a simulated one), chat links, and
-the SDM button, roster columns and member card in a simulated guild window, the sign-up window, officers'
-edits to events, Link alts with name suggestions, and the Crafters filters. The website draft's tests: `cd Website && node --test`.
 
 ## License
 
