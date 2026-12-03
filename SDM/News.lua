@@ -171,7 +171,7 @@ function News.Feed(includeHidden)
     if includeHidden or show.join ~= "off" then
         for _, join in pairs(ns.Recruit and ns.Recruit.Joins() or {}) do
             if join.j and join.j > Lib.Now() - 30 * ns.DAY then
-                items[#items + 1] = { who = join.g, name = join.n, kind = "join", t = join.j, by = join.inv }
+                items[#items + 1] = { who = join.g, name = join.n, kind = "join", t = join.j, by = join.inv, byGuid = join.ig }
             end
         end
     end
@@ -214,9 +214,33 @@ end
 ns.OnGameEvent("ITEM_DATA_LOAD_RESULT", ItemArrived)
 ns.OnGameEvent("GET_ITEM_INFO_RECEIVED", ItemArrived)
 
--- The text of a feed item: "Alice hit level 42!"
-function News.Text(item)
-    local who = item.who and ns.Members()[item.who] and ns.ColoredName(item.who) or ns.Paint("white", item.name or (item.who and ns.NameOf(item.who)) or "Someone")
+-- A member's name as a link to their Roster profile, for SDM's own windows
+-- (the News tab opens the profile on a click). Checked in the WoW: Forever
+-- client on 2026-12-03: a frame with hyperlinks enabled gets the click on
+-- the name, and only that.
+News.MEMBER_LINK = "addon:SDM:member:"
+function News.MemberLink(guid)
+    return ns.Paint(ns.ClassColor(ns.ClassOf(guid)), ("|H%s%s|h%s|h"):format(News.MEMBER_LINK, guid, ns.NameOf(guid)))
+end
+
+-- The member a link points at, when they are (still) in the guild.
+function News.LinkedMember(link)
+    if type(link) ~= "string" or link:sub(1, #News.MEMBER_LINK) ~= News.MEMBER_LINK then
+        return nil
+    end
+    local guid = link:sub(#News.MEMBER_LINK + 1)
+    return ns.Members()[guid] and guid or nil
+end
+
+-- The text of a feed item: "Alice hit level 42!" linked: members' names
+-- are links to their Roster profile (the News tab; chat and pop-ups stay plain).
+function News.Text(item, linked)
+    local who
+    if item.who and ns.Members()[item.who] then
+        who = linked and News.MemberLink(item.who) or ns.ColoredName(item.who)
+    else
+        who = ns.Paint("white", item.name or (item.who and ns.NameOf(item.who)) or "Someone")
+    end
     if item.kind == "ding" then
         return ("%s hit level %s!"):format(who, ns.Paint("acid", item.a))
     elseif item.kind == "death" then
@@ -232,7 +256,12 @@ function News.Text(item)
     elseif item.kind == "prof" then
         return ("%s reached %d in %s."):format(who, item.a, item.s or "a profession")
     elseif item.kind == "join" then
-        local by = item.by and (" (invited by " .. item.by .. ")") or ""
+        local by = ""
+        if item.by then
+            -- the inviter, when they are still in the guild, is a link too
+            local inviter = linked and ((item.byGuid and ns.Members()[item.byGuid] and item.byGuid) or ns.FindMember(item.by))
+            by = (" (invited by %s)"):format(inviter and News.MemberLink(inviter) or item.by)
+        end
         return ("%s joined Sonic Death Monkey%s."):format(who, by)
     end
     return who
