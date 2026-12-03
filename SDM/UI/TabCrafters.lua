@@ -108,13 +108,7 @@ local function Build(panel)
         row.name:SetText(Colored(item))
         local level = item.level and item.level > 1 and tostring(item.level) or ns.Paint("dim", "-")
         row.level:SetText(item.usable and level or ns.Paint("red", item.level and tostring(item.level) or "-"))
-        local online = 0
-        for _, crafter in ipairs(item.crafters) do
-            if crafter.online then
-                online = online + 1
-            end
-        end
-        row.who:SetText(online > 0 and ("%d " .. ns.Paint("green", "(%d on)")):format(#item.crafters, online) or tostring(#item.crafters))
+        row.who:SetText(item.online > 0 and ("%d " .. ns.Paint("green", "(%d on)")):format(item.count, item.online) or tostring(item.count))
         UI.Shade(row, panel.selected and panel.selected.recipeID == item.recipeID)
     end)
     panel.list:SetPoint("TOPLEFT", 0, -68)
@@ -186,7 +180,9 @@ local function Refresh(panel)
     panel.list:SetItems(items, true)
 
     local d = panel.detail
-    local selected = panel.selected
+    -- the picked recipe as it is now (the list is rebuilt when records change)
+    local selected = panel.selected and ns.Crafters.Index()[panel.selected.recipeID]
+    panel.selected = selected
     if selected and selected.recipeID then
         d.title:SetText(Colored(selected))
         local parts = { selected.prof or "" }
@@ -194,7 +190,7 @@ local function Refresh(panel)
             parts[#parts + 1] = "requires level " .. selected.level
         end
         d.sub:SetText(table.concat(parts, " · "))
-        d.list:SetItems(selected.crafters)
+        d.list:SetItems(ns.Crafters.CraftersOf(selected))
     elseif skillLine then
         -- no recipe picked: who has this profession, by skill
         local crafters = {}

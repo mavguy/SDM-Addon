@@ -29,21 +29,13 @@ end
 -- a few at a time.
 function Tooltips.Build()
     index = {}
-    local seen = {}
-    for _, record in pairs(ns.Records()) do
-        for _, prof in ipairs(record.pr or {}) do
-            for _, recipeID in ipairs(prof.k or {}) do
-                if not seen[recipeID] then
-                    seen[recipeID] = true
-                    local cached = ns.state.recipeItems[recipeID]
-                    if cached == nil then
-                        pending[#pending + 1] = recipeID
-                    elseif cached ~= 0 then
-                        index[cached] = index[cached] or {}
-                        table.insert(index[cached], recipeID)
-                    end
-                end
-            end
+    for recipeID in pairs(ns.Crafters.Index()) do
+        local cached = ns.state.recipeItems[recipeID]
+        if cached == nil then
+            pending[#pending + 1] = recipeID
+        elseif cached ~= 0 then
+            index[cached] = index[cached] or {}
+            table.insert(index[cached], recipeID)
         end
     end
     if #pending > 0 then
@@ -76,21 +68,13 @@ function Tooltips.CraftersOf(itemID)
     if not recipes then
         return {}
     end
-    local wanted = {}
-    for _, recipeID in ipairs(recipes) do
-        wanted[recipeID] = true
-    end
+    local recipeIndex = ns.Crafters.Index()
     local list, seen = {}, {}
-    local members = ns.Members()
-    for guid, record in pairs(ns.Records()) do
-        if members[guid] and not seen[guid] then
-            for _, prof in ipairs(record.pr or {}) do
-                for _, recipeID in ipairs(prof.k or {}) do
-                    if wanted[recipeID] and not seen[guid] then
-                        seen[guid] = true
-                        list[#list + 1] = { guid = guid, online = members[guid].on == true }
-                    end
-                end
+    for _, recipeID in ipairs(recipes) do
+        for _, crafter in ipairs(ns.Crafters.CraftersOf(recipeIndex[recipeID])) do
+            if not seen[crafter.guid] then
+                seen[crafter.guid] = true
+                list[#list + 1] = crafter
             end
         end
     end

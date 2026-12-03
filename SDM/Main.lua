@@ -60,7 +60,8 @@ local TABS = { news = "news", board = "board", roster = "roster", events = "even
     monkeys = "monkeys", fresh = "monkeys", recruits = "monkeys", fleas = "fleas", fp = "fleas", points = "fleas", options = "options", config = "options" }
 
 local function Status()
-    ns.Print("SDM %s · LibGuildSync %s", ns.VERSION, Lib.VERSION)
+    local available = ns.Update.Available()
+    ns.Print("SDM %s%s · LibGuildSync %s", ns.VERSION, available and (" (" .. Lib.VersionString(available) .. " is out: /sdm update)") or "", Lib.VERSION)
     ns.Print("Guild: %s · roster %s · %d members", tostring(ns.Roster.guildKey), ns.Roster.ready and "read" or "not read yet", ns.Roster.total or 0)
     local records, withAddon = ns.Records(), 0
     for guid in pairs(ns.Members()) do
@@ -82,6 +83,7 @@ local function Help()
     ns.Print("/sdm welcome: show the welcome kit")
     ns.Print("/sdm sync: ask the guild for anything you're missing")
     ns.Print("/sdm status: sync and version details")
+    ns.Print("/sdm update: your version, and where to get the newest")
     ns.Print("/sdm scan: with a profession window open, read its recipes again and say what was found")
 end
 
@@ -94,6 +96,8 @@ SlashCmdList.SDM = function(text)
         ns.UI.Open(TABS[command])
     elseif command == "status" then
         Status()
+    elseif command == "update" or command == "version" then
+        ns.Update.Show()
     elseif command == "scan" then
         ns.Crafters.Report()
     elseif command == "scout" then

@@ -45,6 +45,11 @@ Get-ChildItem $wow -Directory | Where-Object Name -in "SDM", "LibGuildSync"
 Do the same again, replacing both folders, then `/reload` in game (or restart it). Your settings and
 the guild's data are kept: they live in the game's `WTF` folder, not in the addon folders.
 
+SDM tells you when you're behind. Addons can't reach the internet, so the news travels through the
+guild: when an officer (or two or more members) runs a newer SDM than yours, you get one chat line
+per session and an **Update available** button in the SDM window, and `/sdm update` shows the link
+to this page to copy. Officers can list who is behind with Roster > "SDM out of date".
+
 ### Trouble?
 
 - **SDM doesn't show in the AddOns list**: the folders are one level too deep (see step 3).
@@ -116,7 +121,7 @@ TBD feature that will be 100000% optional, and mainly used by Bezine to sync in-
 ## Commands
 
 `/sdm`, `/sdm news | board | roster | events | crafters | monkeys | fleas | options`, `/sdm scout`,
-`/sdm welcome`, `/sdm sync`, `/sdm status`, `/sdm scan` (with a profession window open: read its recipes again and say what was found), `/sdm debug`.
+`/sdm welcome`, `/sdm sync`, `/sdm status`, `/sdm update` (your version and the download link), `/sdm scan` (with a profession window open: read its recipes again and say what was found), `/sdm debug`.
 
 ## License
 

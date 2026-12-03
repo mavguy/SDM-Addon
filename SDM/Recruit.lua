@@ -208,6 +208,22 @@ end)
 function Recruit.ResolveInviters()
     local records = ns.Records()
     local members = ns.Members()
+    -- the invites members' addons noted, by the invited name: built once per
+    -- pass, and only when a join still needs its inviter
+    local invites
+    local function InvitesFor(key)
+        if not invites then
+            invites = {}
+            for guid, record in pairs(records) do
+                for _, invite in ipairs(record.ri or {}) do
+                    local name = Key(invite.nm)
+                    invites[name] = invites[name] or {}
+                    table.insert(invites[name], { guid = guid, t = invite.t, w = invite.w })
+                end
+            end
+        end
+        return invites[key] or {}
+    end
     for key, join in pairs(ns.state.joins) do
         if not join.g then
             local guid = ns.FindMember(join.n)
@@ -225,12 +241,10 @@ function Recruit.ResolveInviters()
         end
         if not join.ig then
             local best
-            for guid, record in pairs(records) do
-                for _, invite in ipairs(record.ri or {}) do
-                    if Key(invite.nm) == key and invite.t <= join.j + 3600 and invite.t >= join.j - INVITE_MATCH_BEFORE then
-                        if not best or invite.t > best.t then
-                            best = { guid = guid, t = invite.t, w = invite.w }
-                        end
+            for _, invite in ipairs(InvitesFor(key)) do
+                if invite.t <= join.j + 3600 and invite.t >= join.j - INVITE_MATCH_BEFORE then
+                    if not best or invite.t > best.t then
+                        best = invite
                     end
                 end
             end

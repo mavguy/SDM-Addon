@@ -309,6 +309,7 @@ local STATE = {
     characters = {},  -- [GUID] = name: this account's characters that have run SDM
     lastRole = {},    -- [character GUID] = the role last signed up as (1-3)
     claimsSeen = {},  -- ["alt>main"] = true: a main's link to this character, already answered
+    newestSeen = nil, -- the newest SDM version seen in the guild, while it is newer than this one
     recipeItems = {}, -- [recipe ID] = item it makes (0: none), for item tooltips
     lastRun = nil,    -- the last group's unguilded players, for /sdm scout
 }
@@ -382,6 +383,33 @@ end
 
 -- A member by what was typed: "Alice Smith", "alice smith", or "Alice"
 -- when one member's name starts with it.
+-- Names in the roster, for FindMember: built once per roster change.
+local nameIndex
+local function Names()
+    if nameIndex then
+        return nameIndex
+    end
+    nameIndex = { exact = {}, first = {} }
+    for guid, member in pairs(ns.Members()) do
+        local name = member.n and member.n:lower()
+        if name then
+            nameIndex.exact[name] = guid
+            local first = name:match("^(%S+)%s")
+            if first then
+                local entry = nameIndex.first[first]
+                if entry then
+                    entry.count = entry.count + 1
+                else
+                    nameIndex.first[first] = { guid = guid, count = 1 }
+                end
+            end
+        end
+    end
+    return nameIndex
+end
+
+-- A member by full name ("First Last"), or by first name when only one
+-- member has it.
 function ns.FindMember(text)
     if type(text) ~= "string" then
         return nil
@@ -390,22 +418,16 @@ function ns.FindMember(text)
     if wanted == "" then
         return nil
     end
-    local first, count = nil, 0
-    for guid, member in pairs(ns.Members()) do
-        local name = member.n and member.n:lower()
-        if name == wanted then
-            return guid
-        end
-        if name and (name:sub(1, #wanted + 1) == wanted .. " ") then
-            first, count = guid, count + 1
-        end
+    local names = Names()
+    local exact = names.exact[wanted]
+    if exact then
+        return exact
     end
-    if count == 1 then
-        return first
+    local first = names.first[wanted]
+    if first and first.count == 1 then
+        return first.guid
     end
 end
-
--- Mains and alts ---------------------------------------------------------------------
 
 -- Alt links officers set, newest per alt: [alt GUID] = { a, m, t }.
 local officerLinks
@@ -449,8 +471,12 @@ function ns.Claims()
     return claims
 end
 
+-- [GUID] = main, until the roster or anyone's record changes.
+local mainCache = {}
+
 function ns.ForgetLinks()
     officerLinks, claims = nil, nil
+    mainCache, nameIndex = {}, nil
 end
 
 -- Has the owner set this character as a main?
@@ -478,10 +504,7 @@ end
 --   4. its public note names its main ("alt of Name", "Name's alt");
 --   5. itself.
 -- An alt of an alt counts as an alt of that alt's main.
-function ns.MainOf(guid, depth)
-    if not guid then
-        return nil
-    end
+local function ResolveMain(guid, depth)
     local record = ns.Records()[guid]
     local link = ns.OfficerLinks()[guid]
     local main
@@ -523,6 +546,21 @@ function ns.MainOf(guid, depth)
     return main
 end
 
+function ns.MainOf(guid, depth)
+    if not guid then
+        return nil
+    end
+    if depth then
+        return ResolveMain(guid, depth)
+    end
+    local main = mainCache[guid]
+    if not main then
+        main = ResolveMain(guid)
+        mainCache[guid] = main
+    end
+    return main
+end
+
 function ns.AltsOf(main)
     local alts = {}
     for guid in pairs(ns.Members()) do
@@ -552,6 +590,7 @@ for _, event in ipairs({ "DataChanged", "RosterUpdated" }) do
     end)
 end
 
+
 -- Ranks and permissions ---------------------------------------------------------------
 
 -- Officer: the Guild Master and every rank the game lets read officer chat.
@@ -572,10 +611,16 @@ local function RankFlags(rankIndex)
     return cached or nil
 end
 
+-- Kept until the roster changes: it is asked for every member in a list.
+local lowestRank
 local function LowestRank()
+    if lowestRank then
+        return lowestRank
+    end
     local count = ns.Try(GuildControlGetNumRanks)
     if type(count) == "number" and count > 1 then
-        return count - 1
+        lowestRank = count - 1
+        return lowestRank
     end
     local lowest = 0
     for _, member in pairs(ns.Members()) do
@@ -583,12 +628,13 @@ local function LowestRank()
             lowest = member.ri
         end
     end
+    lowestRank = lowest
     return lowest
 end
 
 function ns.ForgetRankFlags()
     wipe(flagCache)
-    officerFloor = nil
+    officerFloor, lowestRank = nil, nil
 end
 
 -- The lowest rank (highest index) that counts as an officer: Officer+ means

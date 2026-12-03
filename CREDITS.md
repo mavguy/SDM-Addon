@@ -4,7 +4,7 @@ SDM's own code is MIT-licensed. It builds on, and in places adapts, these open-s
 
 | Project | Author | License | Used for |
 |---|---|---|---|
-| [LibGuildSync](https://github.com/Nedyar/LibGuildSync) 0.3.0 | Nedyar | MIT | Shipped unchanged as its own addon folder: guild sync, roster, saved records. Its test harness (`Tests/harness.lua`) runs SDM's tests. |
+| [LibGuildSync](https://github.com/Nedyar/LibGuildSync) 0.3.0 | Nedyar | MIT | Shipped unchanged as its own addon folder: guild sync, roster, saved records. |
 | [Guild Professions & Recipes](https://github.com/Nedyar/GuildProfessionsRecipes) | Nedyar | MIT | Adapted: the recipe scanner in `Crafters.lua` (its Scanner.lua), the SDM button in the game's guild window (`UI/GuildWindow.lua`, from its GuildTab.lua, sharing its `GuildWindowAddonPanels` list) and the columns in the game's roster (`UI/RosterColumns.lua`, from its RosterColumn.lua). |
 | [Guild Together Forever](https://github.com/Vaderstrom/GuildTogetherForever) | Vaderstrom | MIT | How `Calendar.lua` makes guild sign-up events and reads them (realm time, the calendar switch on Forever, changes only from a click). |
 | [Guildon](https://github.com/WoW-Forever-Addons/guildon) | WoW-Forever-Addons | MIT | The design of sending map positions only while someone is watching. |
@@ -14,6 +14,6 @@ SDM's own code is MIT-licensed. It builds on, and in places adapts, these open-s
 
 Ideas, not code, came from GuildHub (GPL) and GuildDB (no license stated; the sign-up window and
 officer event edits), Boogies Guild Suite (no license stated; the character-sheet gear view and the
-profile docked beside the member card), and The Gooner Journeys.
+profile docked beside the member card), and The Gooner Journeys (with Boogies: the update reminder).
 
 Artwork: the guild crest and mascot are Sonic Death Monkey's own, from sdmguild.com.

@@ -89,6 +89,13 @@ local function Build()
     frame.status:SetPoint("TOPRIGHT", -36, -16)
     frame.fp = UI.Text(frame, "GameFontNormal", "acid", "RIGHT")
     frame.fp:SetPoint("TOPRIGHT", frame.status, "BOTTOMRIGHT", 0, -6)
+    -- shown while a newer SDM is in use in the guild
+    frame.update = UI.FlatButton(frame, "", 190, 22, function()
+        ns.Update.Show()
+    end)
+    frame.update:SetPoint("TOPRIGHT", -290, -22)
+    frame.update:SetSelected(true)
+    frame.update:Hide()
     local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", 0, 0)
     close:SetScript("OnClick", function()
@@ -187,6 +194,11 @@ function UI.Refresh()
         frame.fp:SetText(("Your Flea Points: %d"):format(ns.Fleas.Balance(ns.MyGUID())))
     else
         frame.fp:SetText("")
+    end
+    local available = ns.Update.Available()
+    frame.update:SetShown(available ~= nil)
+    if available then
+        frame.update:SetText("Update available: " .. LibGuildSync.VersionString(available))
     end
     LayoutTabs()
     -- lost access (rank changed): back to the news

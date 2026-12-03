@@ -50,7 +50,8 @@ local function Filtered(panel)
             keep = false
         elseif filter.class ~= "" and member.c ~= filter.class then
             keep = false
-        elseif filter.addon == "with" and not row.hasAddon or filter.addon == "without" and row.hasAddon then
+        elseif filter.addon == "with" and not row.hasAddon or filter.addon == "without" and row.hasAddon
+            or filter.addon == "old" and not ns.Update.IsBehind(row.guid) then
             keep = false
         elseif text ~= "" and not ((member.n or ""):lower():find(text, 1, true) or (member.nt or ""):lower():find(text, 1, true)) then
             keep = false
@@ -172,7 +173,7 @@ local function Build(panel)
         UI.Refresh()
     end)
     panel.classFilter:SetPoint("LEFT", panel.rankFilter, "RIGHT", 6, 0)
-    panel.addonFilter = UI.Choice(panel, 112, { { "all", "Everyone" }, { "with", "Has SDM" }, { "without", "SDM missing" } }, function()
+    panel.addonFilter = UI.Choice(panel, 112, { { "all", "Everyone" }, { "with", "Has SDM" }, { "without", "SDM missing" }, { "old", "SDM out of date" } }, function()
         return panel.filter.addon
     end, function(value)
         panel.filter.addon = value

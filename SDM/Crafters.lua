@@ -357,7 +357,11 @@ local requested = {}
 -- What we know of an item: { quality, level (required), classID, subclassID }.
 -- Quality and level come once the game has loaded the item; it is asked for,
 -- and "ItemsLoaded" fires (News.lua) when it arrives.
+local factsCache = {}
 function Crafters.ItemFacts(itemID)
+    if factsCache[itemID] then
+        return factsCache[itemID]
+    end
     local facts = {}
     local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
     if instant then
@@ -370,6 +374,7 @@ function Crafters.ItemFacts(itemID)
         facts.quality, facts.level = Plain(quality), Plain(minLevel)
         facts.classID = facts.classID or Plain(classID)
         facts.subclassID = facts.subclassID or Plain(subclassID)
+        factsCache[itemID] = facts -- loaded: an item's facts don't change
     elseif not requested[itemID] then
         requested[itemID] = true
         ns.News.ItemLink(itemID) -- asks the game for it
@@ -428,54 +433,98 @@ function Crafters.Me()
     return Plain(class), Plain(ns.Try(UnitLevel, "player"))
 end
 
--- Recipes the guild can make: { { recipeID, name, sl, prof, crafters,
--- itemID, quality, level, usable } }. options: { usable = only what this
--- character can use, sort = { key = "name" | "level" | "crafters", desc } }.
-function Crafters.Search(text, skillLine, limit, options)
-    text = strtrim(text or ""):lower()
-    limit = limit or 200
-    local recipes = {}
-    local members = ns.Members()
+-- Every recipe anyone in the guild shared, with who knows it: [recipeID] =
+-- { recipeID, name, lower, sl, prof, crafters = { { guid, rank, t } } }.
+-- Built once and kept until someone's record changes, so the list and the
+-- item tooltips don't walk every member's recipes each time.
+local recipeIndex
+
+function Crafters.Index()
+    if recipeIndex then
+        return recipeIndex
+    end
+    recipeIndex = {}
     for guid, record in pairs(ns.Records()) do
-        if members[guid] then
-            for _, prof in ipairs(record.pr or {}) do
-                if (not skillLine or prof.sl == skillLine) and type(prof.k) == "table" and not Crafters.IsGathering(prof) then
-                    for _, recipeID in ipairs(prof.k) do
-                        local entry = recipes[recipeID]
-                        if not entry then
-                            local name = Crafters.RecipeName(recipeID) or ("Recipe " .. recipeID)
-                            if text == "" or name:lower():find(text, 1, true) then
-                                entry = { recipeID = recipeID, name = name, sl = prof.sl, prof = prof.nm, crafters = {} }
-                            else
-                                entry = false
-                            end
-                            recipes[recipeID] = entry
-                        end
-                        if entry then
-                            entry.crafters[#entry.crafters + 1] = { guid = guid, online = members[guid].on == true, rank = prof.r, t = record.t }
-                        end
+        for _, prof in ipairs(record.pr or {}) do
+            if type(prof.k) == "table" and not Crafters.IsGathering(prof) then
+                for _, recipeID in ipairs(prof.k) do
+                    local entry = recipeIndex[recipeID]
+                    if not entry then
+                        entry = { recipeID = recipeID, sl = prof.sl, prof = prof.nm, crafters = {} }
+                        recipeIndex[recipeID] = entry
                     end
+                    entry.crafters[#entry.crafters + 1] = { guid = guid, rank = prof.r, t = record.t }
                 end
             end
         end
     end
+    return recipeIndex
+end
+
+ns.On("DataChanged", function()
+    recipeIndex = nil
+end)
+
+local function ByOnlineThenName(a, b)
+    if a.online ~= b.online then
+        return a.online
+    end
+    return ns.NameOf(a.guid) < ns.NameOf(b.guid)
+end
+
+-- A recipe's crafters still in the guild, online first: { { guid, online, rank } }.
+function Crafters.CraftersOf(entry)
+    local members = ns.Members()
+    local list = {}
+    for _, crafter in ipairs(entry and entry.crafters or {}) do
+        local member = members[crafter.guid]
+        if member then
+            list[#list + 1] = { guid = crafter.guid, online = member.on == true, rank = crafter.rank, t = crafter.t }
+        end
+    end
+    table.sort(list, ByOnlineThenName)
+    return list
+end
+
+-- Recipes the guild can make: { { recipeID, name, sl, prof, crafters, count
+-- (crafters in the guild), online (of them), itemID, quality, level, usable } }.
+-- options: { usable = only what this character can use, sort = { key =
+-- "name" | "level" | "crafters", desc } }.
+function Crafters.Search(text, skillLine, limit, options)
+    text = strtrim(text or ""):lower()
+    limit = limit or 200
     options = options or {}
+    local members = ns.Members()
     local class, level = Crafters.Me()
     local list = {}
-    for _, entry in pairs(recipes) do
-        if entry then
-            table.sort(entry.crafters, function(a, b)
-                if a.online ~= b.online then
-                    return a.online
+    for recipeID, entry in pairs(Crafters.Index()) do
+        if not entry.lower then
+            -- a name the game hasn't loaded yet is asked for again next time
+            local name = Crafters.RecipeName(recipeID)
+            entry.name = name or ("Recipe " .. recipeID)
+            entry.lower = name and name:lower() or nil
+        end
+        if (not skillLine or entry.sl == skillLine) and (text == "" or (entry.lower or entry.name:lower()):find(text, 1, true)) then
+            local count, online = 0, 0
+            for _, crafter in ipairs(entry.crafters) do
+                local member = members[crafter.guid]
+                crafter.online = member ~= nil and member.on == true
+                if member then
+                    count = count + 1
+                    if crafter.online then
+                        online = online + 1
+                    end
                 end
-                return ns.NameOf(a.guid) < ns.NameOf(b.guid)
-            end)
-            entry.itemID = Crafters.ItemOf(entry.recipeID)
-            local facts = entry.itemID and Crafters.ItemFacts(entry.itemID) or {}
-            entry.quality, entry.level = facts.quality, facts.level
-            entry.usable = Crafters.Usable(facts, class, level)
-            if entry.usable or not options.usable then
-                list[#list + 1] = entry
+            end
+            if count > 0 then
+                entry.count, entry.online = count, online
+                entry.itemID = Crafters.ItemOf(recipeID)
+                local facts = entry.itemID and Crafters.ItemFacts(entry.itemID) or {}
+                entry.quality, entry.level = facts.quality, facts.level
+                entry.usable = Crafters.Usable(facts, class, level)
+                if entry.usable or not options.usable then
+                    list[#list + 1] = entry
+                end
             end
         end
     end
@@ -485,7 +534,7 @@ function Crafters.Search(text, skillLine, limit, options)
         if sort.key == "level" then
             x, y = a.level or 0, b.level or 0
         elseif sort.key == "crafters" then
-            x, y = #a.crafters, #b.crafters
+            x, y = a.count, b.count
         end
         if x ~= y then
             if sort.desc then
