@@ -92,7 +92,7 @@ function MemberCard.Show(memberInfo)
     end
     local age = ns.Recruit.AgeDays(guid)
     local altOf = main ~= guid and (" · alt of " .. ns.NameOf(main)) or ""
-    panel.age:SetText((age and ("In SDM %d days"):format(age) or "Join date unknown") .. altOf)
+    panel.age:SetText((age and ns.InGuildText(age) or "Join date unknown") .. altOf)
     local note = ns.Profile.Note(guid)
     panel.notes:SetText(ns.Paint("acid", "NOTES  ") .. (note or ns.Paint("dim", "none")))
     panel.doll:SetGear(record and record.gr, guid, record and record.il)

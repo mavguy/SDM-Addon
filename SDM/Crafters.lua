@@ -352,7 +352,64 @@ function Crafters.ItemOf(recipeID)
     return nil
 end
 
+-- What a recipe takes: { list = { { itemID, count }... } in the game's order,
+-- min, max (how many it makes) }, or nil while the game can't say. Only the
+-- materials every craft needs (the game's "basic" reagents): optional extras
+-- are left out. Asked of the game once per recipe each session; it answers
+-- for any recipe, known to this character or not.
+local BASIC_REAGENT = (Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic) or 1
+local materialsCache = {}
+function Crafters.Materials(recipeID)
+    local known = materialsCache[recipeID]
+    if known then
+        return known
+    end
+    local schematic = C_TradeSkillUI and ns.Try(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
+    if type(schematic) ~= "table" then
+        return nil
+    end
+    local list = {}
+    local slots = schematic.reagentSlotSchematics
+    for _, slot in ipairs(type(slots) == "table" and slots or {}) do
+        if type(slot) == "table" then
+            local kind, count = Plain(slot.reagentType), Plain(slot.quantityRequired)
+            local first = type(slot.reagents) == "table" and slot.reagents[1]
+            local itemID = type(first) == "table" and Plain(first.itemID)
+            if (kind == nil or kind == BASIC_REAGENT) and type(itemID) == "number" and itemID > 0 and type(count) == "number" and count > 0 then
+                list[#list + 1] = { itemID = itemID, count = count }
+            end
+        end
+    end
+    local min, max = Plain(schematic.quantityMin), Plain(schematic.quantityMax)
+    min = type(min) == "number" and min > 0 and min or 1
+    max = type(max) == "number" and max >= min and max or min
+    known = { list = list, min = min, max = max }
+    materialsCache[recipeID] = known
+    return known
+end
+
 local requested = {}
+
+-- An item's name, quality and icon for a line of text. The name is nil while
+-- the game hasn't loaded the item: it is asked for, and "ItemsLoaded" fires
+-- (News.lua) when it arrives.
+function Crafters.ItemLabel(itemID)
+    local info = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local name, _, quality = ns.Try(info, itemID)
+    name, quality = Plain(name), Plain(quality)
+    if type(name) ~= "string" or name == "" then
+        name = C_Item and C_Item.GetItemNameByID and Plain(ns.Try(C_Item.GetItemNameByID, itemID)) or nil
+        if type(name) ~= "string" or name == "" then
+            name = nil
+            ns.News.ItemLink(itemID) -- asks the game for it
+        end
+    end
+    if type(quality) ~= "number" and C_Item and C_Item.GetItemQualityByID then
+        quality = Plain(ns.Try(C_Item.GetItemQualityByID, itemID))
+    end
+    local icon = C_Item and C_Item.GetItemIconByID and Plain(ns.Try(C_Item.GetItemIconByID, itemID)) or nil
+    return name, type(quality) == "number" and quality or nil, icon
+end
 
 -- What we know of an item: { quality, level (required), classID, subclassID }.
 -- Quality and level come once the game has loaded the item; it is asked for,

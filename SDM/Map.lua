@@ -253,25 +253,51 @@ end)
 
 local worldPins, miniPins, badgePins, rallyPins = {}, {}, {}, {}
 
-local function FaceButton(size)
+-- A guild member's live position is a plain class-coloured dot, drawn the way
+-- OpenMap (MIT) draws its guild and friend dots, so both addons' dots look
+-- the same: the game's own raid-blip circle, 12 across, tinted with the class
+-- colour, with a soft lift on mouseover and nothing around it. (Until 0.5.4
+-- it was a monkey face, ringed for a Fresh Monkey. The tooltip still says who
+-- is one.)
+Map.DOT_ATLAS, Map.DOT_TEXTURE, Map.DOT_SIZE = "WhiteCircle-RaidBlips", "Interface\\Minimap\\PartyRaidBlips", 12
+
+local function Blip(texture)
+    texture:SetTexCoord(0, 1, 0, 1)
+    texture:SetVertexColor(1, 1, 1, 1)
+    -- the atlas where the client has it, else the texture it is cut from
+    local known = true
+    if C_Texture and C_Texture.GetAtlasInfo then
+        known = ns.Try(C_Texture.GetAtlasInfo, Map.DOT_ATLAS) ~= nil
+    end
+    if known and texture.SetAtlas then
+        texture:SetAtlas(Map.DOT_ATLAS)
+    else
+        texture:SetTexture(Map.DOT_TEXTURE)
+    end
+end
+
+function Map.MakeDot()
     local button = CreateFrame("Button", nil, UIParent)
-    button:SetSize(size, size)
-    local back = button:CreateTexture(nil, "BACKGROUND")
-    back:SetAllPoints()
-    back:SetTexture(ns.MEDIA .. "DotBack64")
-    local face = button:CreateTexture(nil, "ARTWORK")
-    face:SetPoint("CENTER")
-    face:SetSize(size * 0.78, size * 0.78)
-    face:SetTexture(ns.MEDIA .. "Face64")
-    button.face = face
-    local ring = button:CreateTexture(nil, "OVERLAY")
-    ring:SetPoint("CENTER")
-    ring:SetSize(size * 1.5, size * 1.5)
-    ring:SetTexture(ns.MEDIA .. "Ring64")
-    ring:Hide()
-    button.ring = ring
+    button:SetSize(Map.DOT_SIZE, Map.DOT_SIZE)
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints()
+    Blip(icon)
+    button.icon = icon
+    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints()
+    Blip(highlight)
+    highlight:SetBlendMode("ADD")
+    highlight:SetAlpha(0.3)
+    button.highlight = highlight
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     return button
+end
+
+-- The class colour of the member the dot stands for.
+function Map.PaintDot(button, guid)
+    local color = ns.ClassColor(ns.ClassOf(guid))
+    button.icon:SetVertexColor(color[1], color[2], color[3], 1)
+    button.highlight:SetVertexColor(color[1], color[2], color[3], 1)
 end
 
 local function Waypoint(mapID, x, y, title)
@@ -323,19 +349,17 @@ local function DotClick(button, mouse)
     end
 end
 
-local function Dot(pool, guid, size)
+local function Dot(pool, guid)
     local button = pool[guid]
     if not button then
-        button = FaceButton(size)
+        button = Map.MakeDot()
         button.guid = guid
         button:SetScript("OnEnter", DotTooltip)
         button:SetScript("OnLeave", GameTooltip_Hide)
         button:SetScript("OnClick", DotClick)
         pool[guid] = button
     end
-    local color = ns.ClassColor(ns.ClassOf(guid))
-    button.face:SetVertexColor(color[1], color[2], color[3])
-    button.ring:SetShown(ns.Recruit.IsFresh(guid))
+    Map.PaintDot(button, guid)
     return button
 end
 
@@ -465,12 +489,12 @@ function Map.Refresh()
     for guid, spot in pairs(live) do
         local hideForOpenMap = settings.hideOpenMapDupes and OpenMapAPI and openMapSeen[guid] and now - openMapSeen[guid] < POS_KEEP
         if settings.worldmap and not hideForOpenMap then
-            Pins:AddWorldMapIconMap(Map, Dot(worldPins, guid, 18), spot.map, spot.x, spot.y, HBD_PINS_WORLDMAP_SHOW_WORLD or 3)
+            Pins:AddWorldMapIconMap(Map, Dot(worldPins, guid), spot.map, spot.x, spot.y, HBD_PINS_WORLDMAP_SHOW_WORLD or 3)
         elseif worldPins[guid] then
             Pins:RemoveWorldMapIcon(Map, worldPins[guid])
         end
         if settings.minimap then
-            Pins:AddMinimapIconMap(Map, Dot(miniPins, guid, 14), spot.map, spot.x, spot.y, false, true)
+            Pins:AddMinimapIconMap(Map, Dot(miniPins, guid), spot.map, spot.x, spot.y, false, true)
         end
     end
     -- zone badges

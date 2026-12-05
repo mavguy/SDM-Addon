@@ -7,7 +7,7 @@ local SHOW = { { "popup", "Pop-up card" }, { "chat", "Chat line" }, { "feed", "F
 -- officers' posts in Guild News can be quiet, but not hidden
 local SHOW_POSTS = { SHOW[1], SHOW[2], SHOW[3] }
 local KIND_LABELS = {
-    post = "Officer posts", ding = "Levels (10, 20, 30...)", death = "Deaths", epic = "Epics", boss = "First boss kills", prof = "Profession milestones", join = "New members",
+    post = "Officer posts", ding = "Levels (10, 20, 30...)", death = "Deaths", epic = "Epics", boss = "First dungeon and raid clears", prof = "Profession milestones", join = "New members",
 }
 -- kinds a member's own addon notes, so sharing them is theirs to choose
 local SHARED = { ding = true, death = true, epic = true, boss = true, prof = true }

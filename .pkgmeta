@@ -1,5 +1,5 @@
 # Tells CurseForge's automatic packaging how to zip this repository: the two
-# addon folders side by side, without the repository's own README and CREDITS.
+# addon folders side by side, without the repository's own README, CREDITS and CHANGELOG.
 package-as: SDM-Addon
 
 move-folders:
@@ -9,4 +9,5 @@ move-folders:
 ignore:
     - README.md
     - CREDITS.md
+    - CHANGELOG.md
     - LICENSE

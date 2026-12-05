@@ -499,9 +499,15 @@ function Profile.SetNote(guid, text)
     if not index then
         return false, "That member isn't in the guild roster right now."
     end
-    local ok = pcall(set, index, text)
-    if not ok then
-        return false, "The game refused the note."
+    -- where the game refuses an addon's note (it shows its own "SDM has been
+    -- blocked" window once), SDM remembers and doesn't ask again
+    local refusedText = "The game doesn't let addons edit notes here. Edit it in the game's guild window."
+    if ns.Blocked.Refused("note") then
+        return false, refusedText
+    end
+    local taken, refused = ns.Blocked.During("note", set, index, text)
+    if not taken then
+        return false, refused and refusedText or "The game refused the note."
     end
     local member = ns.Members()[guid]
     if member then

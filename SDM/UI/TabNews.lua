@@ -30,7 +30,7 @@ local function Build(panel)
     header:SetPoint("TOPLEFT", 4, -2)
     local hint = UI.Text(panel, "GameFontHighlightSmall", "grey")
     hint:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-    hint:SetText("Officer posts, levels, deaths, epics, boss kills, professions, new members. Click a name or a post to open it.")
+    hint:SetText("Officer posts, levels, deaths, epics, first clears, professions, new members. Click a name or a post to open it.")
     local options = UI.Button(panel, "News options", 120, function()
         UI.Show("options")
     end)
@@ -90,7 +90,7 @@ local function Build(panel)
     end)
     panel.list:SetPoint("TOPLEFT", 0, -44)
     panel.list:SetPoint("BOTTOMRIGHT", 0, 0)
-    panel.list.emptyMessage = "No news yet. Officers' posts, and what guildmates with SDM get up to (level 10s, deaths, epics, boss kills), show up here."
+    panel.list.emptyMessage = "No news yet. Officers' posts, and what guildmates with SDM get up to (level 10s, deaths, epics, first dungeon and raid clears), show up here."
 end
 
 local function Refresh(panel)

@@ -1,0 +1,156 @@
+# SDM changelog
+
+What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
+`/sdm status` shows the version you're running. To update, see "Updating" in the README.
+
+## 0.5.5 (2026-12-04)
+
+**New**
+- **Crafters shows what a recipe takes.** Pick a recipe and the right-hand side lists its materials, with how many of each, above who can make it. Hover a material for its tooltip.
+- **/sdm blocked.** If the game ever shows "SDM has been blocked from an action only available to the Blizzard UI", SDM now keeps what was stopped, what led to it, and what carried an addon's mark at that moment. Type `/reload`, then `/sdm blocked`, and copy what it shows to the guild Discord or an officer.
+
+**Changed**
+- **Guild News reports first clears, not every boss.** A line appears the first time a member clears a dungeon or raid: the kill of its last boss. Kills on the way are no longer noted, and the ones older versions still send are hidden. Wings count on their own (Scarlet Monastery, Dire Maul, Blackrock Spire). Options calls the choice "First dungeon and raid clears".
+- **Map dots are plain class-coloured dots**, the same ones OpenMap uses for guild members, in place of the monkey face. The tooltip still says who is a Fresh Monkey.
+- **The Roster profile's status line is short**: "Online · In SDM 30 days". The join date and who set it are in the line's tooltip. Officers still click the line to set or change a date.
+- **SDM's dropdowns are its own.** They no longer use the game's dropdown and menu frames.
+- **"Invite to SDM" is gone from the game's right-click menus.** SDM no longer adds anything to them. The scout card's Invite button now gives the line to copy (`/ginvite Name`): WoW: Forever only takes a guild invite you type yourself, and stops one an addon sends.
+
+**Fixed**
+- A note the game refuses to let an addon edit no longer looks saved.
+- "In SDM 1 days" reads "1 day".
+
+**Being looked into**
+- **Target markers.** One report on 0.5.4: placing a target marker from the right-click menu failed with "SDM has been blocked from an action only available to the Blizzard UI". It couldn't be made to happen again, on 0.5.4 or on 0.5.5, so the cause isn't known. As a precaution SDM now stays out of the game's menus (the two changes above) and keeps what the game stops. If you see that message, type `/reload`, then `/sdm blocked`, and send what it shows.
+
+## 0.5.4 (2026-12-04)
+
+**New**
+- **Officer posts in Guild News.** A post on the Officer Board now says who sees it: officers only, or everyone. A post for everyone shows in the News tab, with pinned posts on top, and reaches each member as a pop-up card or a chat line with a link. Members who were offline get it at their next login. Click a post in News to read it.
+- **Options > News > Officer posts**: Pop-up card, Chat line or Feed only. Officer posts can be made quiet, but not hidden. The old Officer Board pop-up tick now covers posts for officers only.
+- **Crafters quality filter**: All qualities, Rare, Epic or Legendary.
+- **Pick main** for a character in the Alt rank, to say whose alt it is. Officers get **Set main** on the profile of an Alt-rank character that isn't linked yet.
+
+**Changed**
+- **Level news only at 10, 20, 30...** Levels in between are no longer noted, and the ones older versions still send are hidden. The "Ding pop-ups" option is gone.
+- **Every rank except Alt can be a main**: Guild Master, Officer, Veteran, Member and Initiate. A character in the Alt rank never counts as one.
+- Whisper buttons in the Crafters and Initiates lists are the game's whisper icon, with the name in its tooltip.
+- An officer's Remove in Link alts takes back every officer's link to that character, not only their own.
+
+**Fixed**
+- Link alts: clicking a suggested name did nothing; only Tab or Enter linked it.
+- Link alts: Backspace couldn't delete a typed letter once a name had been filled in.
+- Crafters: a crafter's skill (174/225) wrapped onto two lines.
+- A post card that wasn't dismissed could come back, with its sound, each time guild data synced. It now shows once per login, and waits until you're out of a dungeon or raid.
+
+## 0.5.3 (2026-12-03)
+
+**New**
+- Members' names in the News tab are links: click one to open their Roster profile. That includes whoever invited a new member. People who have left the guild stay plain text.
+
+**Changed**
+- Inviters' names in News are class-coloured, like everyone else's.
+
+## 0.5.2 (2026-12-03)
+
+**New**
+- Officers can set the join date of a member whose join SDM never saw: Roster profile > "Join date unknown" > [set date]. The profile shows who set it, and any officer can change or clear it. A date set by hand changes Age only; it never earns a recruit reward.
+
+**Changed**
+- Join dates show their year.
+- An event that never reached the game's calendar (made in combat, or by an older SDM) goes in the next time its creator saves it.
+
+**Fixed**
+- Events: the creator's automatic "Confirmed" in the game's calendar was listed as an extra answer.
+- Events: when the game won't let your rank delete a calendar event, the chat line quotes the calendar copy's real title, and a long "Cancelled: ..." title is cut cleanly.
+
+## 0.5.1 (2026-12-03)
+
+**Changed**
+- **Sonic Death Monkey only.** On a character in another guild, or in none, SDM stays switched off: nothing is tracked, shared or shown, and `/sdm` says why.
+- The minimap button is named `SDM`.
+- The Spec column in the Roster is wider.
+
+**Fixed**
+- Events: any member's new event goes into the game's calendar. It wrongly asked for a rank permission.
+- Events: edits reach the calendar copy.
+- Events: when your rank can't delete a calendar event, the copy is retitled "Cancelled: ..." instead.
+- Events: the creator's own answer is no longer taken from the calendar.
+
+## 0.5.0 (2026-12-03)
+
+**New**
+- **Update notice.** When an officer, or two or more members, run a newer SDM than yours, you get one chat line per session, an "Update available" button in the SDM window, and `/sdm update` with the download link to copy.
+- Officers: Roster > "SDM out of date" lists who is behind.
+
+**Changed**
+- Much faster lists in big guilds: Roster, Crafters and Flea Points.
+
+## 0.4.3 (2026-12-03)
+
+**Fixed**
+- Layout fixes from in-game screenshots: the name on the Roster profile, the Fresh Monkeys line, the empty Officer Board pane, names in Link alts, the crafter skill column and the welcome card.
+
+## 0.4.2 (2026-12-03)
+
+**New**
+- `/sdm scan`: with a profession window open, says what SDM read from it.
+
+**Changed**
+- Crafters lists crafting professions only. Herbalism, Mining, Skinning and Fishing show on profiles.
+
+**Fixed**
+- Leatherworking recipes weren't read: the profession window lists it under a different ID than the character does.
+
+## 0.4.1 (2026-12-03)
+
+**Fixed**
+- "Last seen" showed a raw number instead of a time.
+
+## 0.4.0 (2026-12-03)
+
+**New**
+- **Sign-up window** for events: pick your role and Will attend or Maybe. Your last role is remembered, and Change sign-up can also remove it.
+- **Edit** for an event's creator and for officers, with Remove event.
+- **Set as main**, then **Link alts**: type an alt's name and the roster's matches drop down, like the mail window.
+- **Crafters by profession**: recipe names in item quality colours, the level needed to use the item, and **Usable** (only what your character can use).
+- The website and Discord links in the welcome kit can be copied.
+- **Initiates** list on the Officer Board: level, days in SDM, inviter and last seen, for promotion reviews.
+
+**Changed**
+- "Gigs" are now **Events**.
+- The Officer Board is for officers only, and is the last tab.
+
+## 0.3.0 (2026-12-03)
+
+**New**
+- In the game's guild window: an SDM button, roster columns (SDM installed, spec, Age, Flea Points) and the SDM profile beside the member card.
+- Events also go into the game's calendar as guild sign-up events.
+- **Link in chat**: a clickable event link for guild, party, raid and whisper chat.
+- Item tooltips show which SDM members can craft the item.
+- **Gear view** on profiles, laid out like the character sheet.
+- Officers can link alts to anyone's main. A guild rank named Alt counts as an alt.
+
+**Changed**
+- The Flea Points board lists mains only. Alts share their main's points.
+
+**Fixed**
+- An epic in News could show as an item number instead of its name.
+
+## 0.2.0 (2026-12-03)
+
+**New**
+- Roster: guild rank and Age (days in the guild), sortable columns, and filters.
+- Events: a calendar to pick the day, and times on a 12-hour clock in server time.
+- Flea Points: sorting, filtering, and undoing an entry with a reason.
+- A character's spec can be picked by tree name.
+
+**Changed**
+- Notes are the guild's own public notes: editing one in SDM changes it in the game's guild window. They replace the profile's bio and play times.
+- News defaults: level-ups are a chat line, epics show in the feed only, and deaths aren't shared unless you choose to.
+- Colours follow sdmguild.com.
+- The demo mode is gone.
+
+## Before 0.2.0
+
+The first build (2026-12-03).

@@ -5,7 +5,8 @@
 --   * The quality dropdown keeps only rare, epic or legendary items.
 --   * "Usable" keeps only what the character you're on can use: its level,
 --     and the armour and weapons its class can wear and wield.
---   * Pick a recipe to see who can make it, and whisper them (the chat icon).
+--   * Pick a recipe to see, on the right, what it takes (its materials) and
+--     who can make it, and whisper them (the chat icon).
 local _, ns = ...
 local UI = ns.UI
 
@@ -168,8 +169,77 @@ local function Build(panel)
         row.skill:SetText(crafter.rank and tostring(crafter.rank) or "")
         row.whisper:SetName(ns.NameOf(crafter.guid))
     end)
-    d.list:SetPoint("TOPLEFT", 8, -50)
-    d.list:SetPoint("BOTTOMRIGHT", -8, 8)
+    d.list:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", -2, -8)
+    d.list:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -8, 8)
+
+    -- What the picked recipe takes, between its name and who can make it:
+    -- one line per material ("4 x Light Leather" in the item's colour, with
+    -- its tooltip). The crafter list moves down to make room.
+    d.matsHeader = UI.Eyebrow(d, "Materials")
+    d.matsHeader:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -10)
+    d.matsHeader:Hide()
+    d.whoHeader = UI.Eyebrow(d, "Who can make it")
+    d.whoHeader:Hide()
+    d.mats = {}
+end
+
+local MAT_ROW, MAT_MAX = 16, 10
+
+-- "4 x [icon] Light Leather", the name in the item's quality colour.
+local function MaterialText(material)
+    local name, quality, icon = ns.Crafters.ItemLabel(material.itemID)
+    local label = name and ("|cff%s%s|r"):format(QUALITY[quality or 1] or "ffffff", name) or ns.Paint("dim", "loading...")
+    return ("%d \195\151 %s%s"):format(material.count, icon and ("|T%s:13|t "):format(tostring(icon)) or "", label)
+end
+
+-- Lays out the right-hand pane for a recipe's materials (nil: none to show).
+local function ShowMaterials(d, materials)
+    local list = materials and materials.list or {}
+    local shown = math.min(#list, MAT_MAX)
+    for i = 1, math.max(shown, #d.mats) do
+        local row = d.mats[i]
+        local material = i <= shown and list[i] or nil
+        if material and not row then
+            row = CreateFrame("Button", nil, d)
+            row:SetHeight(MAT_ROW)
+            row:SetPoint("TOPLEFT", d.matsHeader, "BOTTOMLEFT", 0, -4 - (i - 1) * MAT_ROW)
+            row:SetPoint("RIGHT", d, "RIGHT", -10, 0)
+            row.text = UI.Text(row, "GameFontHighlightSmall", "white")
+            row.text:SetPoint("LEFT", 0, 0)
+            row.text:SetPoint("RIGHT", 0, 0)
+            row.text:SetWordWrap(false)
+            row:SetScript("OnEnter", function(self)
+                if self.itemID then
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:SetItemByID(self.itemID)
+                    GameTooltip:Show()
+                end
+            end)
+            row:SetScript("OnLeave", GameTooltip_Hide)
+            d.mats[i] = row
+        end
+        if row then
+            row.itemID = material and material.itemID or nil
+            row:SetShown(material ~= nil)
+            if material then
+                row.text:SetText(MaterialText(material))
+            end
+        end
+    end
+    d.matsShown = shown
+    d.matsHeader:SetShown(shown > 0)
+    d.whoHeader:SetShown(shown > 0)
+    -- everything hangs from the line above it, so a name or a line that
+    -- wraps pushes the rest down instead of running into it
+    d.list:ClearAllPoints()
+    if shown > 0 then
+        d.whoHeader:ClearAllPoints()
+        d.whoHeader:SetPoint("TOPLEFT", d.mats[shown], "BOTTOMLEFT", 0, -10)
+        d.list:SetPoint("TOPLEFT", d.whoHeader, "BOTTOMLEFT", -2, -4)
+    else
+        d.list:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", -2, -8)
+    end
+    d.list:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -8, 8)
 end
 
 local function Refresh(panel)
@@ -213,7 +283,12 @@ local function Refresh(panel)
         if selected.level and selected.level > 1 then
             parts[#parts + 1] = "requires level " .. selected.level
         end
+        local materials = ns.Crafters.Materials(selected.recipeID)
+        if materials and materials.max > 1 then
+            parts[#parts + 1] = materials.min == materials.max and ("makes %d"):format(materials.max) or ("makes %d-%d"):format(materials.min, materials.max)
+        end
         d.sub:SetText(table.concat(parts, " · "))
+        ShowMaterials(d, materials)
         d.list:SetItems(ns.Crafters.CraftersOf(selected))
     elseif skillLine then
         -- no recipe picked: who has this profession, by skill
@@ -229,10 +304,12 @@ local function Refresh(panel)
         end
         d.title:SetText(name)
         d.sub:SetText("Who has it, by skill")
+        ShowMaterials(d, nil)
         d.list:SetItems(crafters)
     else
         d.title:SetText("Pick a recipe")
-        d.sub:SetText("to see who can make it")
+        d.sub:SetText("to see what it takes and who can make it")
+        ShowMaterials(d, nil)
         d.list:SetItems({})
     end
 end

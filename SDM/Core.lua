@@ -240,6 +240,11 @@ function ns.Days(seconds)
     return math.floor(math.max(seconds, 0) / ns.DAY)
 end
 
+-- "In SDM 30 days", "In SDM 1 day"
+function ns.InGuildText(days)
+    return ("In SDM %d day%s"):format(days, days == 1 and "" or "s")
+end
+
 -- Days since a member was last online, from the roster's lo (the time they
 -- were last on; nil: unknown).
 function ns.DaysSince(time)
@@ -340,6 +345,8 @@ local STATE = {
     newestSeen = nil, -- the newest SDM version seen in the guild, while it is newer than this one
     recipeItems = {}, -- [recipe ID] = item it makes (0: none), for item tooltips
     lastRun = nil,    -- the last group's unguilded players, for /sdm scout
+    blocked = {},     -- actions the game stopped and blamed on SDM, newest first (Blocked.lua)
+    refused = nil,    -- { build, invite, note }: what this game build refuses SDM's own calls
 }
 
 function ns.LoadSettings()
@@ -779,12 +786,29 @@ function ns.InviteToGroup(name)
     end
 end
 
+-- WoW: Forever refuses an addon's guild invite, even from a click: the game
+-- stops it and shows its "SDM has been blocked" window. (Found in game by the
+-- authors of GuildOS on build 1.60.1.70790, 2026-11-04, along with three
+-- other ways of sending one for the player: all refused. Only an invite the
+-- player types goes through.) So SDM doesn't ask the game: it shows the line
+-- to type. Set this to true to have SDM try the game's invite again; a
+-- refusal is then remembered for that game build (Blocked.lua).
+ns.ADDON_MAY_INVITE = false
+
+-- A guild invite, from a click. True when the game took it; otherwise the
+-- line to type is shown.
 function ns.InviteToGuild(name)
-    if C_GuildInfo and C_GuildInfo.Invite then
-        ns.Try(C_GuildInfo.Invite, name)
-    elseif GuildInvite then
-        ns.Try(GuildInvite, name)
+    local invite = (C_GuildInfo and C_GuildInfo.Invite) or GuildInvite
+    if ns.ADDON_MAY_INVITE and type(invite) == "function" and not ns.Blocked.Refused("invite") then
+        if ns.Blocked.During("invite", invite, name) then
+            return true
+        end
+        if not ns.Blocked.Refused("invite") then
+            return false -- it raised an error: nothing to type instead
+        end
     end
+    ns.Blocked.OfferLine("/ginvite " .. name, "Invite " .. name, "The game only takes a guild invite you type yourself.")
+    return false
 end
 
 function ns.SendGuildChat(text)

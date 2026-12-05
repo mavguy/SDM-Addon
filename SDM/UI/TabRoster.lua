@@ -268,18 +268,30 @@ local function Build(panel)
     p.age = UI.Text(p, "GameFontHighlightSmall", "muted")
     p.age:SetPoint("TOPLEFT", p.sub, "BOTTOMLEFT", 0, -3)
     p.age:SetWidth(258)
-    -- officers click the line to set the join date of a member whose join SDM never saw
+    -- The line stays short ("Online · In SDM 30 days"). The date, and who set
+    -- it by hand, are its tooltip; officers click the line to set or change
+    -- the join date of a member whose join SDM never saw.
     p.ageClick = CreateFrame("Button", nil, p)
     p.ageClick:SetAllPoints(p.age)
     p.ageClick:SetScript("OnClick", function(self)
-        if self.guid then
+        if self.guid and self.canSet then
             UI.SetJoinDate(self.guid)
         end
     end)
     p.ageClick:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Join date", 1, 1, 1)
-        GameTooltip:AddLine("SDM didn't see this member join. Click to set the date they joined Sonic Death Monkey (officers only).", 0.8, 0.8, 0.8, true)
+        if self.joined then
+            GameTooltip:SetText("Joined " .. ns.FormatDate(self.joined), 1, 1, 1)
+            if self.setBy then
+                GameTooltip:AddLine("Set by " .. ns.NameOf(self.setBy), 0.8, 0.8, 0.8, true)
+            end
+            if self.canSet then
+                GameTooltip:AddLine("Click to change the date (officers only).", C.acid[1], C.acid[2], C.acid[3], true)
+            end
+        else
+            GameTooltip:SetText("Join date", 1, 1, 1)
+            GameTooltip:AddLine("SDM didn't see this member join. Click to set the date they joined Sonic Death Monkey (officers only).", 0.8, 0.8, 0.8, true)
+        end
         GameTooltip:Show()
     end)
     p.ageClick:SetScript("OnLeave", GameTooltip_Hide)
@@ -426,18 +438,20 @@ local function ShowProfile(panel, guid)
     local setBy = ns.Recruit.JoinSetBy(guid)
     local age
     if joined then
-        age = (" · In SDM %d days (joined %s%s)"):format(ns.Days(Lib.Now() - joined), ns.FormatDate(joined), setBy and (", set by " .. ns.NameOf(setBy)) or "")
+        age = " · " .. ns.InGuildText(ns.Days(Lib.Now() - joined))
     else
         age = " · Join date unknown"
     end
-    -- a date SDM didn't see is the officers' to set or change
+    -- a date SDM didn't see is the officers' to set or change: a click on
+    -- the line (a known date says so in its tooltip, not on the line)
     local canSet = ns.IsOfficer() and not ns.Recruit.JoinSeen(guid)
-    if canSet then
-        age = age .. " · " .. ns.Paint("gold", joined and "[change]" or "[set date]")
+    if canSet and not joined then
+        age = age .. " · " .. ns.Paint("gold", "[set date]")
     end
     p.age:SetText(seen .. age)
-    p.ageClick.guid = guid
-    p.ageClick:SetShown(canSet)
+    p.ageClick.guid, p.ageClick.canSet = guid, canSet
+    p.ageClick.joined, p.ageClick.setBy = joined, setBy
+    p.ageClick:SetShown(canSet or joined ~= nil)
 
     local main = ns.MainOf(guid)
     local lines = {}

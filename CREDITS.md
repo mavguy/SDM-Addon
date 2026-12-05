@@ -10,7 +10,7 @@ SDM's own code is MIT-licensed. It builds on, and in places adapts, these open-s
 | [Guildon](https://github.com/WoW-Forever-Addons/guildon) | WoW-Forever-Addons | MIT | The design of sending map positions only while someone is watching. |
 | [HereBeDragons](https://github.com/Nevcairiel/HereBeDragons) 2.18 | Nevcairiel | BSD (per its TOC) | Map and minimap pins (`SDM/Libs/HereBeDragons`, unchanged). |
 | [Ace3](https://github.com/WoWUIDev/Ace3): LibStub, CallbackHandler-1.0 | Ace3 Development Team | BSD | Library loading for HereBeDragons (`SDM/Libs`, unchanged; see `SDM/Libs/LICENSE-Ace3.txt`). |
-| [OpenMap](https://github.com/openmap-world/openmap) | OpenMap contributors | MIT | Not bundled: SDM uses its public `OpenMapAPI` when it's installed. |
+| [OpenMap](https://github.com/openmap-world/openmap) | OpenMap contributors | MIT | Not bundled: SDM uses its public `OpenMapAPI` when it's installed. Adapted: how a guild member's dot is drawn on the map (`Map.lua`, from its Map/Friends.lua and Map/Stitch.lua), and WoW: Forever's dungeon, raid and encounter names in `Dungeons.lua` (from its Data/Forever/Places.lua). |
 
 Ideas, not code, came from GuildHub (GPL) and GuildDB (no license stated; the sign-up window and
 officer event edits), Boogies Guild Suite (no license stated; the character-sheet gear view and the

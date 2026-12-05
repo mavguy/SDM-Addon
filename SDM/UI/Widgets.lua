@@ -189,60 +189,209 @@ function UI.Check(parent, label, get, set)
     return check
 end
 
--- A dropdown (the game's own): options = { { value, label } }. Falls back to
--- a button that steps through the choices if the client has no dropdowns.
-local function StepButton(parent, width, options, get, set)
-    local button = UI.FlatButton(parent, "", width, 22)
-    button.options = options
-    local function IndexOf(value)
-        for i, option in ipairs(button.options) do
-            if option[1] == value then
-                return i
+-- A dropdown: options = { { value, label } }; get() is the value picked now,
+-- set(value) takes a new one. SDM draws it itself: a button, and a list of
+-- rows under it while it is open. It does not use the game's own dropdown and
+-- menu frames (0.5.4 and before did). Those frames are shared with the game's
+-- right-click menus, and the game refuses its protected entries there (target
+-- markers are one) once it finds an addon's mark on what they run through,
+-- naming that addon ("SDM has been blocked from an action only available to
+-- the Blizzard UI"). SDM's own frames can't leave a mark there.
+local CHOICE_ROW, CHOICE_ROWS = 20, 14
+local chooser
+
+-- Colour codes and textures don't take room in a label.
+local function PlainLength(label)
+    label = tostring(label or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "  ")
+    return #label
+end
+
+local function Chooser()
+    if chooser then
+        return chooser
+    end
+    -- everything outside the list: a click there closes it
+    local catcher = CreateFrame("Button", nil, UIParent)
+    catcher:SetAllPoints(UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:SetFrameLevel(90)
+    catcher:RegisterForClicks("AnyUp")
+    catcher:Hide()
+    local list = CreateFrame("Frame", nil, catcher, "BackdropTemplate")
+    UI.Backdrop(list, C.bg, C.lineHover)
+    list:SetFrameLevel(100)
+    list:EnableMouse(true)
+    list:EnableMouseWheel(true)
+    list.catcher, list.rows, list.offset = catcher, {}, 0
+    -- measures labels; never seen (a hidden text can report no width)
+    local measure = UI.Text(list, "GameFontHighlight")
+    measure:SetPoint("TOPLEFT", 0, 0)
+    measure:SetAlpha(0)
+
+    function list:Close()
+        self.owner = nil
+        catcher:Hide()
+    end
+    catcher:SetScript("OnClick", function()
+        list:Close()
+    end)
+
+    local function Pick(row)
+        local owner = list.owner
+        list:Close()
+        if owner and row.option then
+            owner.set(row.option[1])
+            if owner.Refresh then
+                owner:Refresh()
             end
         end
-        return 1
     end
+
+    function list:Fill()
+        local owner = self.owner
+        if not owner then
+            return
+        end
+        local options = owner.options or {}
+        local shown = math.min(#options, CHOICE_ROWS)
+        self.offset = math.max(0, math.min(self.offset, #options - shown))
+        local current = owner.get()
+        for i = 1, math.max(shown, #self.rows) do
+            local row = self.rows[i]
+            local option = i <= shown and options[i + self.offset] or nil
+            if option and not row then
+                row = UI.FlatButton(self, "", 100, CHOICE_ROW)
+                row:SetPoint("TOPLEFT", 4, -4 - (i - 1) * CHOICE_ROW)
+                row.text:ClearAllPoints()
+                row.text:SetPoint("LEFT", 9, 0)
+                row:SetScript("OnClick", Pick)
+                self.rows[i] = row
+            end
+            if row then
+                row.option = option
+                row:SetShown(option ~= nil)
+                if option then
+                    row:SetWidth(self.rowWidth)
+                    row:SetText(option[2])
+                    row:SetSelected(option[1] == current)
+                end
+            end
+        end
+        self:SetSize(self.rowWidth + 8, 8 + CHOICE_ROW * shown)
+        self.shown = shown
+    end
+
+    list:SetScript("OnMouseWheel", function(self, delta)
+        self.offset = self.offset - (delta or 0)
+        self:Fill()
+    end)
+
+    function list:Open(owner)
+        self.owner = owner
+        local options = owner.options or {}
+        -- as wide as the button, or as the longest label
+        local width = owner:GetWidth() or 100
+        for _, option in ipairs(options) do
+            measure:SetText(option[2])
+            local needed = (measure.GetStringWidth and measure:GetStringWidth() or 0)
+            if not needed or needed <= 0 then
+                needed = PlainLength(option[2]) * 7
+            end
+            width = math.max(width, needed + 26)
+        end
+        self.rowWidth = math.floor(width - 8 + 0.5)
+        -- start with the choice made now in view
+        self.offset = 0
+        local current = owner.get()
+        for i, option in ipairs(options) do
+            if option[1] == current then
+                self.offset = math.max(0, i - CHOICE_ROWS)
+            end
+        end
+        -- the list is drawn at the button's size, whatever its window's scale
+        local scale = 1
+        if owner.GetEffectiveScale and UIParent.GetEffectiveScale then
+            local mine, screen = owner:GetEffectiveScale(), UIParent:GetEffectiveScale()
+            if mine and screen and mine > 0 and screen > 0 then
+                scale = mine / screen
+            end
+        end
+        self:SetScale(scale)
+        catcher:Show()
+        self:Fill()
+        -- under the button, or over it when there's no room below
+        self:ClearAllPoints()
+        local bottom = owner.GetBottom and owner:GetBottom()
+        if bottom and bottom < (self:GetHeight() or 0) + 6 then
+            self:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", 0, 2)
+        else
+            self:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+        end
+    end
+
+    chooser = list
+    return list
+end
+
+-- The open dropdown's list, if one is open (and for the tests).
+function UI.OpenChoice()
+    return chooser and chooser.owner and chooser or nil
+end
+
+function UI.Choice(parent, width, options, get, set)
+    local button = UI.FlatButton(parent, "", width, 22)
+    button.options, button.get, button.set = options, get, set
+    button.text:ClearAllPoints()
+    button.text:SetPoint("LEFT", 8, 0)
+    button.text:SetPoint("RIGHT", -18, 0)
+    button.text:SetJustifyH("LEFT")
+    if button.text.SetWordWrap then
+        button.text:SetWordWrap(false)
+    end
+    local arrow = UI.Text(button, "GameFontHighlightSmall", "muted")
+    arrow:SetPoint("RIGHT", -7, 1)
+    arrow:SetText("v")
+    button.arrow = arrow
+
     function button:Refresh()
-        local option = self.options[IndexOf(get())]
-        self:SetText(option and option[2] or "")
+        local current, label = self.get(), nil
+        for _, option in ipairs(self.options) do
+            if option[1] == current then
+                label = option[2]
+            end
+        end
+        if not label and self.options[1] then
+            label = self.options[1][2]
+        end
+        self:SetText(label or "")
+        if chooser and chooser.owner == self then
+            chooser:Fill()
+        end
     end
     function button:SetOptions(list)
         self.options = list
         self:Refresh()
     end
-    button:SetScript("OnClick", function(self)
-        local i = IndexOf(get()) % #self.options + 1
-        set(self.options[i][1])
+    -- value: one of the options' values, as a click on its row would pick it
+    function button:Pick(value)
+        self.set(value)
         self:Refresh()
+    end
+    button:SetScript("OnClick", function(self)
+        local list = Chooser()
+        if list.owner == self then
+            list:Close()
+        else
+            list:Open(self)
+        end
+    end)
+    button:SetScript("OnHide", function(self)
+        if chooser and chooser.owner == self then
+            chooser:Close()
+        end
     end)
     button:Refresh()
     return button
-end
-
-function UI.Choice(parent, width, options, get, set)
-    local ok, dropdown = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
-    if not ok or not dropdown or not dropdown.SetupMenu then
-        return StepButton(parent, width, options, get, set)
-    end
-    dropdown:SetWidth(width)
-    dropdown.options = options
-    dropdown:SetupMenu(function(_, root)
-        for _, option in ipairs(dropdown.options) do
-            root:CreateRadio(option[2], function(value)
-                return get() == value
-            end, function(value)
-                set(value)
-            end, option[1])
-        end
-    end)
-    function dropdown:Refresh()
-        self:GenerateMenu()
-    end
-    function dropdown:SetOptions(list)
-        self.options = list
-        self:GenerateMenu()
-    end
-    return dropdown
 end
 UI.Cycle = UI.Choice
 

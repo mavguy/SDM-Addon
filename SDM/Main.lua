@@ -113,6 +113,10 @@ local function Status()
     ns.Print("Flea Points sync: %s", F.Sync.Describe and F.Sync.Describe() or "?")
     ns.Print("Messages waiting: %d%s", ns.Comm.QueueSize() + F.Comm.QueueSize(), (ns.Comm.IsPaused() and " (paused: boss fight or PvP match)") or "")
     ns.Print("Map dots: %s", ns.Map.available and "on" or "off (HereBeDragons didn't load)")
+    local stopped = ns.state and ns.state.blocked and #ns.state.blocked or 0
+    if stopped > 0 then
+        ns.Print("Actions the game stopped and blamed on SDM: %d (/sdm blocked)", stopped)
+    end
 end
 
 local function Help()
@@ -124,16 +128,26 @@ local function Help()
     ns.Print("/sdm status: sync and version details")
     ns.Print("/sdm update: your version, and where to get the newest")
     ns.Print("/sdm scan: with a profession window open, read its recipes again and say what was found")
+    ns.Print("/sdm blocked: what the game stopped and blamed on SDM, to copy and report")
 end
 
 SLASH_SDM1 = "/sdm"
 SlashCmdList.SDM = function(text)
     CheckGuild()
+    local command = strtrim((text or ""):lower())
+    -- works anywhere: what the game stopped has to be readable even when
+    -- SDM is switched off
+    if command == "blocked" then
+        ns.Blocked.Show()
+        return
+    elseif command == "blocked forget" then
+        ns.Blocked.Forget()
+        return
+    end
     if ns.outside ~= false then
         NotInGuild()
         return
     end
-    local command = strtrim((text or ""):lower())
     if command == "" then
         ns.UI.Toggle()
     elseif TABS[command] then

@@ -189,9 +189,10 @@ function UI.ShowScout(list, place)
                 ns.OpenWhisper(person.n)
             end)
             row.invite:SetScript("OnClick", function(self)
-                ns.InviteToGuild(person.n)
-                self:SetText("Sent")
-                self:Disable()
+                if ns.InviteToGuild(person.n) then
+                    self:SetText("Sent")
+                    self:Disable()
+                end
             end)
             row.invite:SetText("Invite")
             row.invite:Enable()

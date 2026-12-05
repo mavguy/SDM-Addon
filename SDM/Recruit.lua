@@ -340,37 +340,11 @@ local function HookInvites()
     end
 end
 
--- "Invite to SDM" on the right-click menus of players.
-local function AddMenus()
-    if not (Menu and Menu.ModifyMenu) then
-        return
-    end
-    local function Extend(owner, root, context)
-        if ns.outside or not ns.CanInviteNow() or type(context) ~= "table" then
-            return
-        end
-        local name = context.name and Plain(context.name)
-        if context.unit then
-            if Plain(ns.Try(UnitIsPlayer, context.unit)) ~= true or Plain(ns.Try(UnitIsUnit, context.unit, "player")) == true then
-                return
-            end
-            if Plain(ns.Try(GetGuildInfo, context.unit)) then
-                return
-            end
-            name = ns.UnitFullName(context.unit) or name
-        end
-        if type(name) ~= "string" or name == "" or ns.FindMember(name) then
-            return
-        end
-        root:CreateDivider()
-        root:CreateButton("|cffd4a24cInvite to SDM|r", function()
-            ns.InviteToGuild(name)
-        end)
-    end
-    for _, tag in ipairs({ "MENU_UNIT_PLAYER", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER", "MENU_UNIT_TARGET", "MENU_UNIT_FRIEND", "MENU_UNIT_FOCUS" }) do
-        ns.Try(Menu.ModifyMenu, tag, Extend)
-    end
-end
+-- SDM adds nothing to the game's right-click menus ("Invite to SDM" was there
+-- until 0.5.4). Those menus hold the game's protected entries (target markers,
+-- set focus), and the game refuses them, naming the addon, once it finds an
+-- addon's mark on what they run through. An invite still gets noted when it
+-- is typed (/ginvite Name) or made from the scout card.
 
 -- Run scout -------------------------------------------------------------------------------------------
 
@@ -826,7 +800,6 @@ end
 ns.On("Ready", function()
     C_Timer.After(90, Recruit.PublishJoinDates)
     HookInvites()
-    AddMenus()
     Recruit.AskLog()
     C_Timer.After(20, Recruit.CheckWelcome)
     C_Timer.After(60, Recruit.CheckAwards)

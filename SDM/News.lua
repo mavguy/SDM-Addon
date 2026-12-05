@@ -73,10 +73,25 @@ function News.IsMilestoneLevel(level)
     return type(level) == "number" and level > 0 and level % 10 == 0
 end
 
+-- A boss kill is news when it clears a dungeon or raid: the kill of the boss
+-- that ends it (Dungeons.lua). The item itself is unchanged since 0.2.0 (the
+-- encounter's ID and name), so older SDMs still read it, and theirs for every
+-- other boss don't show here.
+function News.IsClear(event)
+    return type(event.s) == "string" and ns.Dungeons.ClearOf(event.s) ~= nil
+end
+
 -- Does this event of a member's record count as news? (A "post" item only
 -- marks a board post as public: the feed takes those from the board.)
 local function Counts(kind, event)
-    return kind ~= nil and kind ~= "post" and (kind ~= "ding" or News.IsMilestoneLevel(event.a))
+    if kind == nil or kind == "post" then
+        return false
+    elseif kind == "ding" then
+        return News.IsMilestoneLevel(event.a)
+    elseif kind == "boss" then
+        return News.IsClear(event)
+    end
+    return true
 end
 
 ns.OnGameEvent("PLAYER_LEVEL_UP", function(level)
@@ -86,7 +101,8 @@ ns.OnGameEvent("PLAYER_LEVEL_UP", function(level)
     end
 end)
 
--- Our own levels in between, noted by an older SDM, make room for real news.
+-- Our own levels in between and our kills of bosses on the way, noted by an
+-- older SDM, make room for real news.
 function News.Tidy()
     local record = ns.MyRecord()
     if not record or not record.nw then
@@ -95,7 +111,7 @@ function News.Tidy()
     local changed = false
     for i = #record.nw, 1, -1 do
         local event = record.nw[i]
-        if event.k == NEWS.ding and not News.IsMilestoneLevel(event.a) then
+        if (event.k == NEWS.ding and not News.IsMilestoneLevel(event.a)) or (event.k == NEWS.boss and not News.IsClear(event)) then
             table.remove(record.nw, i)
             changed = true
         end
@@ -139,7 +155,10 @@ ns.OnGameEvent("ENCOUNTER_END", function(encounterID, encounterName, _, _, succe
         return
     end
     kills[encounterID] = Lib.Now()
-    News.AddOwn("boss", encounterID, type(encounterName) == "string" and encounterName or nil)
+    -- every first kill is remembered; the one that clears the place is news
+    if type(encounterName) == "string" and ns.Dungeons.ClearOf(encounterName) then
+        News.AddOwn("boss", encounterID, encounterName)
+    end
 end)
 
 ns.On("ProfessionMilestone", function(skillLine, milestone, name)
@@ -330,6 +349,10 @@ function News.Text(item, linked)
         local link = News.ItemLink(item.a)
         return link and ("%s got an epic: %s"):format(who, link) or ("%s got an epic item."):format(who)
     elseif item.kind == "boss" then
+        local place = ns.Dungeons.ClearOf(item.s)
+        if place then
+            return ("%s cleared %s for the first time."):format(who, ns.Paint("gold", place))
+        end
         return ("%s killed %s for the first time."):format(who, ns.Paint("gold", item.s or "a boss"))
     elseif item.kind == "prof" then
         return ("%s reached %d in %s."):format(who, item.a, item.s or "a profession")
