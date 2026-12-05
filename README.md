@@ -14,10 +14,16 @@ SDM is two addon folders, and the game needs both:
 | `SDM` | The Sonic Death Monkey addon |
 | `LibGuildSync` | The sync library SDM runs on (MIT, by Nedyar, unchanged) |
 
-### CurseForge (coming soon)
+### CurseForge
 
-SDM is being submitted to CurseForge. Once it's approved, you'll be able to install and update it from the
-CurseForge app, and the link will be added here. Until then, use one of the two ways below.
+**https://www.curseforge.com/wow/addons/sdm-sonic-death-monkey**
+
+SDM is unlisted on CurseForge, so it doesn't come up in a search there: use the link.
+
+1. Click **Download** and unzip the file.
+2. Copy the **`SDM`** and **`LibGuildSync`** folders from it into
+   `World of Warcraft\_forever_\Interface\AddOns\` (make the `AddOns` folder if it isn't there).
+3. Carry on from step 3 under "By hand" below.
 
 ### By hand
 
@@ -52,7 +58,6 @@ Get-ChildItem $wow -Directory | Where-Object Name -in "SDM", "LibGuildSync"
 
 Do the same again, replacing both folders, then `/reload` in game (or restart it). Your settings and
 the guild's data are kept: they live in the game's `WTF` folder, not in the addon folders.
-(Coming soon: one-click updates from the CurseForge app, once SDM is approved there.)
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 SDM tells you when you're behind. Addons can't reach the internet, so the news travels through the
