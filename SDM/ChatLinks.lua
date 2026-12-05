@@ -1,4 +1,5 @@
--- ChatLinks.lua: clickable event links in chat.
+-- ChatLinks.lua: clickable event links in chat (and the link in the chat
+-- line SDM prints for an officer's new post in Guild News).
 --
 -- Chat can only carry the game's own link types, so an event goes out as
 -- plain text everyone can read: "[SDM Event: Molten Core, Sat 5 Dec, 8:00 PM]
@@ -64,6 +65,15 @@ end
 local lastOpen = 0
 function ChatLinks.Open(link)
     if type(link) ~= "string" then
+        return
+    end
+    -- an officer's post in Guild News (the chat line SDM prints for a new one)
+    local post = ns.News.LinkedPost(link)
+    if post then
+        if GetTime() - lastOpen >= 0.3 and ns.UI and ns.UI.ShowPost then
+            lastOpen = GetTime()
+            ns.UI.ShowPost(post)
+        end
         return
     end
     local tail, id = link:match("^addon:SDM:gig:(%x+):(%d+)")

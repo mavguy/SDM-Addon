@@ -10,7 +10,11 @@
 --   il  average item level; gr equipped item IDs by slot (1-19, 0 empty)
 --   pr  professions { { sl, r, m, nm, k = sorted recipe IDs or nil } }
 --   bi, pt  unused since 0.2.0 (Notes are the guild's own public note now)
---   nw  news { { k = kind, t, a, s } }: the newest NEWS_MAX of the owner's
+--   nw  news { { k = kind, t, a, s } }: the newest NEWS_MAX of the owner's.
+--       Kind 6 ("post") marks one of the owner's board posts as also in Guild
+--       News: a = the post's id, s = its title. It lives here, not in bp,
+--       because an older SDM passing a record on keeps news kinds it doesn't
+--       know but would drop a new field of a post.
 --   bp  board posts (officers) { { id, t, ex, pn, ti, b } }
 --   wk  welcome kit (officers) { t, tx, dc }
 --   gg  Events { { id, t, at, kd, cx, T, H, D, ti, d, ad = { GUIDs } } }
@@ -19,7 +23,8 @@
 --   jt  join dates the owner's addon knows (officers) { { g, j } }
 --   jm  join dates an officer set by hand, for members whose join SDM never
 --       saw { { g, j (0: taken back), t } }; the newest change wins
---   al  alt links officers set { { a = alt GUID, m = main GUID (a itself: a main), t } }
+--   al  alt links officers set { { a = alt GUID, m = main GUID (a itself: a main;
+--       "": the officers' links were taken back), t } }
 --   eo  officers' changes to other members' Events { { g = Event key, t, x = 1
 --       removed, ti, at, kd, T, H, D, d } }
 --   gx  the owner's Events in the game's calendar { { id, cl, cv = { { g, n, s } } } }:
@@ -46,8 +51,8 @@ ns.LIMITS = {
 local LIM = ns.LIMITS
 Pack.LIMITS = { text = 64, list = LIM.recipes }
 
-ns.NEWS = { ding = 1, death = 2, epic = 3, boss = 4, prof = 5 }
-ns.NEWS_NAME = { "ding", "death", "epic", "boss", "prof" }
+ns.NEWS = { ding = 1, death = 2, epic = 3, boss = 4, prof = 5, post = 6 }
+ns.NEWS_NAME = { "ding", "death", "epic", "boss", "prof", "post" }
 ns.ROLES = { "T", "H", "D" }          -- 1 tank, 2 healer, 3 DPS
 ns.STATUS = { yes = 1, maybe = 2, no = 3 }
 ns.EVENT_KINDS = { "Raid", "Dungeon", "Social", "PvP", "Other" }
@@ -644,7 +649,8 @@ function Data.CleanRecord(record, now)
     if type(record.al) == "table" then
         clean.al = {}
         for _, link in ipairs(List(record.al, LIM.altLinks)) do
-            local a, m, t = GUIDText(link.a), GUIDText(link.m), Num(link.t)
+            -- m "": the officers' links for this character were taken back
+            local a, m, t = GUIDText(link.a), link.m == "" and "" or GUIDText(link.m), Num(link.t)
             if a and m and t then
                 clean.al[#clean.al + 1] = { a = a, m = m, t = t }
             end

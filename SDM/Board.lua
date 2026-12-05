@@ -2,6 +2,12 @@
 -- Posts live in their author's record and count only while the author is an
 -- officer (Officer+, or a rank that can read officer chat). New and edited
 -- posts pop up at login and stay on the Board tab.
+--
+-- The Board tab is for officers. A post its author also sends to Guild News
+-- ("public") is for everyone: it shows in the News tab, and reaches members
+-- as a pop-up card or a chat line (each member's own choice, in Options). A
+-- post is public while its author's news list holds a "post" item with the
+-- post's id (see Record.lua for why it is kept there).
 local _, ns = ...
 local Lib = LibGuildSync
 
@@ -9,6 +15,7 @@ local Board = {}
 ns.Board = Board
 
 local MAX_POSTS = ns.LIMITS.posts
+local POST = ns.NEWS.post
 
 ns.DEFAULT_WELCOME = "Welcome to Sonic Death Monkey! Say hi in guild chat, ask anything, and join us on Discord. Be cool to each other, help each other out, and have fun."
 ns.DEFAULT_DISCORD = "https://discord.gg/R2hFDhE"
@@ -17,15 +24,29 @@ local function Key(author, post)
     return author .. ":" .. post.id
 end
 
--- Valid, unexpired posts: { { key, author, post } }, pinned first, newest first.
+-- The ids of a record's posts that are also in Guild News: { [id] = true }.
+local function PublicIDs(record)
+    local ids
+    for _, event in ipairs(record.nw or {}) do
+        if event.k == POST then
+            ids = ids or {}
+            ids[event.a] = true
+        end
+    end
+    return ids
+end
+
+-- Valid, unexpired posts: { { key, author, post, public } }, pinned first,
+-- newest first. public: also in Guild News, for everyone.
 function Board.Posts()
     local list = {}
     local now = Lib.Now()
     for guid, record in pairs(ns.Records()) do
         if ns.IsOfficer(guid) then
+            local public = PublicIDs(record)
             for _, post in ipairs(record.bp or {}) do
                 if (post.ex or 0) == 0 or post.ex > now then
-                    list[#list + 1] = { key = Key(guid, post), author = guid, post = post }
+                    list[#list + 1] = { key = Key(guid, post), author = guid, post = post, public = public ~= nil and public[post.id] == true }
                 end
             end
         end
@@ -39,10 +60,37 @@ function Board.Posts()
     return list
 end
 
+-- The posts everyone may read (Guild News).
+function Board.PublicPosts()
+    local list = {}
+    for _, item in ipairs(Board.Posts()) do
+        if item.public then
+            list[#list + 1] = item
+        end
+    end
+    return list
+end
+
+-- The posts this player may read: all of them for an officer, the public
+-- ones for everyone else.
+function Board.Visible()
+    return ns.IsOfficer() and Board.Posts() or Board.PublicPosts()
+end
+
+-- One post by its key, when this player may read it.
+function Board.Find(key)
+    for _, item in ipairs(Board.Visible()) do
+        if item.key == key then
+            return item
+        end
+    end
+    return nil
+end
+
 -- Posts this account hasn't dismissed (or that changed since).
 function Board.Unseen()
     local list = {}
-    for _, item in ipairs(Board.Posts()) do
+    for _, item in ipairs(Board.Visible()) do
         local seen = ns.settings.boardSeen[item.key]
         if not seen or seen < item.post.t then
             list[#list + 1] = item
@@ -79,8 +127,40 @@ local function Own()
     return record
 end
 
--- Posts or edits (id given) a post. expireDays 0: until removed.
-function Board.Save(id, title, body, pinned, expireDays)
+-- Puts one of our posts in Guild News, or takes it out.
+local function SetPublic(record, post, public)
+    record.nw = record.nw or {}
+    for i = #record.nw, 1, -1 do
+        if record.nw[i].k == POST and record.nw[i].a == post.id then
+            table.remove(record.nw, i)
+        end
+    end
+    if public then
+        table.insert(record.nw, 1, { k = POST, t = post.t, a = post.id, s = ns.Clip(post.ti, ns.LIMITS.newsText) })
+        ns.News.Trim(record)
+    end
+end
+
+-- "post" items left without their post (so a later post with the same id
+-- can't become public by accident). Returns whether any were dropped.
+local function DropStrays(record)
+    local live, changed = {}, false
+    for _, post in ipairs(record.bp or {}) do
+        live[post.id] = true
+    end
+    for i = #(record.nw or {}), 1, -1 do
+        local event = record.nw[i]
+        if event.k == POST and not live[event.a] then
+            table.remove(record.nw, i)
+            changed = true
+        end
+    end
+    return changed
+end
+
+-- Posts or edits (id given) a post. expireDays 0: until removed. public:
+-- also in Guild News, for everyone (nil when editing: as it was).
+function Board.Save(id, title, body, pinned, expireDays, public)
     local record, err = Own()
     if not record then
         return false, err
@@ -107,9 +187,14 @@ function Board.Save(id, title, body, pinned, expireDays)
         end
         post = { id = nextID }
         table.insert(record.bp, post)
+        public = public == true
+    elseif public == nil then
+        local ids = PublicIDs(record)
+        public = ids ~= nil and ids[post.id] == true
     end
     post.t, post.ti, post.b, post.pn = now, title, body, pinned and true or false
     post.ex = (expireDays and expireDays > 0) and (now + expireDays * ns.DAY) or 0
+    SetPublic(record, post, public)
     -- our own post never pops up for us
     ns.settings.boardSeen[ns.MyGUID() .. ":" .. post.id] = now
     ns.Touch(record, "B")
@@ -124,6 +209,7 @@ function Board.Remove(id)
     for i, post in ipairs(record.bp) do
         if post.id == id then
             table.remove(record.bp, i)
+            DropStrays(record)
             ns.Touch(record, "B")
             return true
         end
@@ -131,7 +217,7 @@ function Board.Remove(id)
     return false, "That post isn't yours."
 end
 
--- Drops our own expired posts.
+-- Drops our own expired posts, and what kept them in Guild News.
 function Board.Tidy()
     local record = ns.MyRecord()
     if not record or not record.bp then
@@ -144,6 +230,9 @@ function Board.Tidy()
             table.remove(record.bp, i)
             changed = true
         end
+    end
+    if DropStrays(record) then
+        changed = true
     end
     if changed then
         ns.Touch(record, "B")
@@ -181,16 +270,69 @@ end
 -- Popping up -------------------------------------------------------------------------------------
 
 local loginShown = false
+local said = {}     -- [post key] = the post's time once a chat line told of it this session
+local offered = {}  -- [post key] = the post's time once a card showed it this session
 
+-- The chat line for a public post: its title is a link that opens it.
+function Board.ChatLine(item)
+    local plain = (item.post.ti:gsub("[%[%]|]", ""))
+    local title = ns.Paint("acid", ns.News.PostLink(item.key, "[" .. plain .. "]"))
+    return ("%s posted in Guild News: %s"):format(ns.ColoredName(item.author), title)
+end
+
+-- New and changed posts, to whoever may read them:
+--   a post in Guild News: as the member chose for "Officer posts" in Options
+--     (a pop-up card, a chat line, or nothing more than the feed);
+--   a post for officers only: a pop-up card for officers who kept those on.
+-- In a dungeon or raid (with "no pop-ups in dungeons and raids" on) the card
+-- waits until we are out; a public post gets its chat line meanwhile.
+-- A card comes up once for a post (and again when the post changes): closed
+-- without "Got it" (Escape), it is back at the next login, not seconds later.
 function Board.CheckPopup()
-    -- the board is for officers only
-    if not ns.settings.board.popups or not ns.UI or not ns.UI.ShowBoardCard or not ns.IsOfficer() then
+    if not ns.UI or not ns.UI.ShowBoardCard then
         return
     end
-    local unseen = Board.Unseen()
-    if #unseen > 0 then
-        ns.UI.ShowBoardCard(unseen)
-        ns.PlaySound("board")
+    local settings = ns.settings
+    local officer = ns.IsOfficer()
+    local how = settings.news.show.post
+    local busy = settings.news.quietInstances and Lib.Plain(ns.Try(IsInInstance)) == true
+    local card, lines, read = {}, {}, {}
+    for _, item in ipairs(Board.Unseen()) do
+        if item.public then
+            if how == "popup" then
+                card[#card + 1] = item
+                if busy then
+                    lines[#lines + 1] = item
+                end
+            elseif how == "chat" then
+                lines[#lines + 1] = item
+                read[#read + 1] = item
+            end
+        elseif officer and settings.board.popups then
+            card[#card + 1] = item
+        end
+    end
+    for _, item in ipairs(lines) do
+        if said[item.key] ~= item.post.t then
+            said[item.key] = item.post.t
+            ns.Print(Board.ChatLine(item))
+        end
+    end
+    if #read > 0 then
+        Board.MarkSeen(read)
+    end
+    if #card > 0 and not busy then
+        local fresh = false
+        for _, item in ipairs(card) do
+            fresh = fresh or offered[item.key] ~= item.post.t
+        end
+        if fresh then
+            for _, item in ipairs(card) do
+                offered[item.key] = item.post.t
+            end
+            ns.UI.ShowBoardCard(card)
+            ns.PlaySound("board")
+        end
     end
 end
 
@@ -260,6 +402,12 @@ ns.On("Ready", function()
     end)
 end)
 ns.On("DataChanged", function()
+    if loginShown then
+        ns.Debounce("BoardPopup", 5, Board.CheckPopup)
+    end
+end)
+-- out of a dungeon: the cards that waited
+ns.OnGameEvent("PLAYER_ENTERING_WORLD", function()
     if loginShown then
         ns.Debounce("BoardPopup", 5, Board.CheckPopup)
     end

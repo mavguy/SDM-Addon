@@ -1,9 +1,11 @@
--- News.lua: the guild news feed. Each member's addon notes their own dings,
--- deaths, epics, first boss kills and profession milestones in their record
--- (only the kinds they chose to share); joins come from the guild log and
--- chat. How each kind shows up is each member's own choice:
+-- News.lua: the guild news feed. Each member's addon notes their own level
+-- milestones (every 10th level: 10, 20, 30...), deaths, epics, first boss
+-- kills and profession milestones in their record (only the kinds they chose
+-- to share); joins come from the guild log and chat; and officers' board
+-- posts they chose to show to everyone ("post": see Board.lua, which also
+-- pops them up). How each kind shows up is each member's own choice:
 --   Show me: "popup" (a card), "chat" (a line in chat), "feed" (only in the
---            News tab) or "off" (hidden, even in the feed);
+--            News tab) or "off" (hidden, even in the feed; not for posts);
 --   Share mine: whether their own events of that kind go out at all.
 -- The combat log is closed to addons on WoW: Forever, so everything here
 -- comes from the player's own events.
@@ -33,10 +35,24 @@ function News.AddOwn(kindName, a, s)
     end
     record.nw = record.nw or {}
     table.insert(record.nw, 1, { k = NEWS[kindName], t = Lib.Now(), a = a or 0, s = s and ns.Clip(s, ns.LIMITS.newsText) or nil })
-    while #record.nw > ns.LIMITS.news do
-        table.remove(record.nw)
-    end
+    News.Trim(record)
     ns.Touch(record, "N")
+end
+
+-- Keeps a record's news within its limit: the oldest goes first, but never a
+-- "post" item, which is what keeps a board post in Guild News.
+function News.Trim(record)
+    local list = record.nw
+    local i = #list
+    while #list > ns.LIMITS.news and i >= 1 do
+        if list[i].k ~= NEWS.post then
+            table.remove(list, i)
+        end
+        i = i - 1
+    end
+    while #list > ns.LIMITS.news do
+        table.remove(list)
+    end
 end
 
 local function Zone()
@@ -51,12 +67,43 @@ local function Zone()
     return type(zone) == "string" and zone or nil
 end
 
+-- Level news is for the round numbers only: 10, 20, 30... (An older SDM noted
+-- every level; those don't show either.)
+function News.IsMilestoneLevel(level)
+    return type(level) == "number" and level > 0 and level % 10 == 0
+end
+
+-- Does this event of a member's record count as news? (A "post" item only
+-- marks a board post as public: the feed takes those from the board.)
+local function Counts(kind, event)
+    return kind ~= nil and kind ~= "post" and (kind ~= "ding" or News.IsMilestoneLevel(event.a))
+end
+
 ns.OnGameEvent("PLAYER_LEVEL_UP", function(level)
     level = Plain(level)
-    if type(level) == "number" then
+    if News.IsMilestoneLevel(level) then
         News.AddOwn("ding", level)
     end
 end)
+
+-- Our own levels in between, noted by an older SDM, make room for real news.
+function News.Tidy()
+    local record = ns.MyRecord()
+    if not record or not record.nw then
+        return
+    end
+    local changed = false
+    for i = #record.nw, 1, -1 do
+        local event = record.nw[i]
+        if event.k == NEWS.ding and not News.IsMilestoneLevel(event.a) then
+            table.remove(record.nw, i)
+            changed = true
+        end
+    end
+    if changed then
+        ns.Touch(record, "N")
+    end
+end
 
 -- PLAYER_DEAD can come more than once for one death (on release, or logging
 -- in dead): counted once until alive again.
@@ -152,18 +199,21 @@ for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
 end
 ns.On("Ready", function()
     C_Timer.After(5, ScanEpics)
+    News.Tidy()
 end)
 
 -- The feed ------------------------------------------------------------------------------------
 
 -- Every item: { who = GUID or nil, name, kind = "ding"..., t, a, s, by = inviter }.
+-- Officers' public posts ({ kind = "post", a = id, s = title, key, post,
+-- pinned }) are always in it: pinned ones on top, the rest by time.
 function News.Feed(includeHidden)
     local items = {}
     local show = ns.settings.news.show
     for guid, record in pairs(ns.Records()) do
         for _, event in ipairs(record.nw or {}) do
             local kind = ns.NEWS_NAME[event.k]
-            if kind and (includeHidden or show[kind] ~= "off") then
+            if Counts(kind, event) and (includeHidden or show[kind] ~= "off") then
                 items[#items + 1] = { who = guid, kind = kind, t = event.t, a = event.a, s = event.s }
             end
         end
@@ -180,6 +230,18 @@ function News.Feed(includeHidden)
     end)
     while #items > MAX_FEED do
         table.remove(items)
+    end
+    local posts = ns.Board and ns.Board.PublicPosts() or {}
+    if #posts > 0 then
+        for _, item in ipairs(posts) do
+            items[#items + 1] = { who = item.author, kind = "post", t = item.post.t, a = item.post.id, s = item.post.ti, key = item.key, post = item.post, pinned = item.post.pn == true }
+        end
+        table.sort(items, function(a, b)
+            if (a.pinned == true) ~= (b.pinned == true) then
+                return a.pinned == true
+            end
+            return a.t > b.t
+        end)
     end
     return items
 end
@@ -232,6 +294,22 @@ function News.LinkedMember(link)
     return ns.Members()[guid] and guid or nil
 end
 
+-- An officer's public post as a link (the News tab, and the chat line for a
+-- new one): a click opens it to read.
+News.POST_LINK = "addon:SDM:post:"
+function News.PostLink(key, text)
+    return ("|H%s%s|h%s|h"):format(News.POST_LINK, key, text)
+end
+
+-- The post's key (author GUID:id) a link points at, or nil.
+function News.LinkedPost(link)
+    if type(link) ~= "string" or link:sub(1, #News.POST_LINK) ~= News.POST_LINK then
+        return nil
+    end
+    local key = link:sub(#News.POST_LINK + 1)
+    return key:match("^[^:|]+:%d+$") and key or nil
+end
+
 -- The text of a feed item: "Alice hit level 42!" linked: members' names
 -- are links to their Roster profile (the News tab; chat and pop-ups stay plain).
 function News.Text(item, linked)
@@ -255,6 +333,9 @@ function News.Text(item, linked)
         return ("%s killed %s for the first time."):format(who, ns.Paint("gold", item.s or "a boss"))
     elseif item.kind == "prof" then
         return ("%s reached %d in %s."):format(who, item.a, item.s or "a profession")
+    elseif item.kind == "post" then
+        local title = ns.Paint("gold", item.s ~= nil and item.s ~= "" and item.s or "a post")
+        return ("%s posted: %s"):format(who, (linked and item.key) and News.PostLink(item.key, title) or title)
     elseif item.kind == "join" then
         local by = ""
         if item.by then
@@ -274,6 +355,7 @@ News.ICONS = {
     boss = "Interface\\Icons\\Achievement_Boss_Ragnaros",
     prof = "Interface\\Icons\\Trade_BlackSmithing",
     join = ns.MEDIA .. "Tabard64",
+    post = "Interface\\Icons\\INV_Misc_Note_01",
 }
 
 -- Announcing other members' events ---------------------------------------------------------------
@@ -284,13 +366,8 @@ local announced = {}  -- [GUID] = time of the newest event announced this sessio
 function News.HowToShow(item)
     local settings = ns.settings.news
     local how = settings.show[item.kind] or "feed"
-    if how == "popup" then
-        if item.kind == "ding" and (settings.dingEvery or 1) > 1 and (item.a or 0) % settings.dingEvery ~= 0 then
-            how = "chat"
-        end
-        if settings.quietInstances and Plain(ns.Try(IsInInstance)) == true then
-            how = "chat"
-        end
+    if how == "popup" and settings.quietInstances and Plain(ns.Try(IsInInstance)) == true then
+        how = "chat"
     end
     return how
 end
@@ -327,7 +404,7 @@ local function OnRecord(guid, record)
     for i = #record.nw, 1, -1 do
         local event = record.nw[i]
         local kind = ns.NEWS_NAME[event.k]
-        if kind and event.t > since and event.t > now - FRESH then
+        if Counts(kind, event) and event.t > since and event.t > now - FRESH then
             News.Announce({ who = guid, kind = kind, t = event.t, a = event.a, s = event.s })
         end
         newest = math.max(newest, event.t)

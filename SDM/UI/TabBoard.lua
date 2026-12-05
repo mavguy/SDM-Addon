@@ -1,19 +1,27 @@
 -- UI/TabBoard.lua: the Officer Board, for officers only (the last tab, shown
--- to Officer+ ranks): posts, the welcome kit editor, and a list of the
--- Initiates and how long they've been in SDM, to review for promotion.
+-- to Officer+ ranks): posts (for officers, or also sent to Guild News for
+-- everyone), the welcome kit editor, and a list of the Initiates and how long
+-- they've been in SDM, to review for promotion.
 local _, ns = ...
 local UI = ns.UI
 
 local EXPIRY = { { 0, "Until removed" }, { 1, "1 day" }, { 3, "3 days" }, { 7, "1 week" }, { 14, "2 weeks" }, { 30, "1 month" } }
 
-local function EditPost(post)
+local AUDIENCE = {
+    { false, "Officers only", "On this board" },
+    { true, "Everyone", "Also in Guild News" },
+}
+
+-- post: one of our own to edit (public: it is in Guild News now), or nil for a new one.
+local function EditPost(post, public)
     UI.Dialog(post and "Edit post" or "New post", {
         { key = "title", label = "Title", width = 330, max = ns.LIMITS.title, default = post and post.ti },
         { key = "body", label = "Message", kind = "multi", width = 350, height = 120, max = ns.LIMITS.body, default = post and post.b },
+        { key = "public", label = "Who sees it", kind = "segment", width = 350, options = AUDIENCE, default = public == true },
         { key = "pin", label = "Pinned", kind = "check", text = "Pin to the top", default = post and post.pn },
         { key = "expire", label = "Show it for", kind = "choice", options = EXPIRY, default = 0 },
     }, function(values)
-        return ns.Board.Save(post and post.id, values.title, values.body, values.pin, values.expire)
+        return ns.Board.Save(post and post.id, values.title, values.body, values.pin, values.expire, values.public == true)
     end)
 end
 
@@ -109,7 +117,7 @@ local function Build(panel)
         row.seen = UI.Text(row, "GameFontHighlightSmall", "muted")
         row.seen:SetPoint("LEFT", INITIATE_COLUMNS[5].x, 0)
         row.seen:SetWidth(INITIATE_COLUMNS[5].w)
-        row.whisper = UI.FlatButton(row, "Whisper", 64, 20)
+        row.whisper = UI.WhisperButton(row, 20)
         row.whisper:SetPoint("RIGHT", -4, 0)
         row:SetScript("OnClick", function(self)
             if UI.ShowMember then
@@ -123,9 +131,7 @@ local function Build(panel)
         row.by:SetText(item.inviter or ns.Paint("dim", "-"))
         local seen = ns.SeenText(item.online, item.lo, true)
         row.seen:SetText(item.online and ns.Paint("green", seen) or seen)
-        row.whisper:SetScript("OnClick", function()
-            ns.OpenWhisper(item.name)
-        end)
+        row.whisper:SetName(item.name)
     end)
     panel.initiates:SetPoint("TOPLEFT", 0, -64)
     panel.initiates:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -147,8 +153,18 @@ local function Build(panel)
         row.title:SetPoint("TOPLEFT", 6, -6)
         row.title:SetPoint("RIGHT", -6, 0)
         row.title:SetWordWrap(false)
-        row.by = UI.Text(row, "GameFontHighlightSmall", "grey")
-        row.by:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -4)
+        -- second line: who and when on the left (cut short if it must be),
+        -- and on the right whether the post is in Guild News
+        row.line = CreateFrame("Frame", nil, row)
+        row.line:SetPoint("TOPLEFT", 6, -23)
+        row.line:SetPoint("TOPRIGHT", -6, -23)
+        row.line:SetHeight(12)
+        row.tag = UI.Text(row.line, "GameFontHighlightSmall", "acid", "RIGHT")
+        row.tag:SetPoint("RIGHT")
+        row.by = UI.Text(row.line, "GameFontHighlightSmall", "grey")
+        row.by:SetPoint("LEFT")
+        row.by:SetPoint("RIGHT", row.tag, "LEFT", -6, 0)
+        row.by:SetWordWrap(false)
         row:SetScript("OnClick", function(self)
             panel.selected = self.item.key
             UI.Refresh()
@@ -156,11 +172,13 @@ local function Build(panel)
     end, function(row, item)
         row.title:SetText((item.post.pn and ns.Paint("acid", "PINNED  ") or "") .. item.post.ti)
         row.by:SetText(("%s · %s"):format(ns.NameOf(item.author), ns.Ago(item.post.t) .. " ago"))
+        row.tag:SetText(item.public and "Guild News" or "")
         UI.Shade(row, panel.selected == item.key)
     end)
     panel.list:SetPoint("TOPLEFT", 0, -44)
     panel.list:SetPoint("BOTTOMLEFT", 0, 0)
-    panel.list:SetWidth(250)
+    -- wide enough for "Name Surname · 29 Minutes ago" beside the Guild News mark
+    panel.list:SetWidth(280)
     panel.list.emptyMessage = "Nothing on the board."
 
     local detail = UI.Panel(panel)
@@ -179,6 +197,7 @@ local function Build(panel)
     detail.title:SetWidth(320)
     detail.meta = UI.Text(body, "GameFontHighlightSmall", "grey")
     detail.meta:SetPoint("TOPLEFT", detail.title, "BOTTOMLEFT", 0, -4)
+    detail.meta:SetSpacing(3)
     detail.text = UI.Text(body, "GameFontHighlight")
     detail.text:SetPoint("TOPLEFT", detail.meta, "BOTTOMLEFT", 0, -10)
     detail.text:SetWidth(320)
@@ -218,7 +237,7 @@ local function Refresh(panel)
             return
         end
     end
-    panel.hint:SetText("Only officers see this tab. New posts pop up at login for officers.")
+    panel.hint:SetText("Only officers see this tab. A post can also go to Guild News, where everyone sees it.")
     local posts = ns.Board.Posts()
     panel.list:SetItems(posts, true)
     panel.new:SetShown(officer)
@@ -244,14 +263,15 @@ local function Refresh(panel)
     local post = selected.post
     detail.title:SetText(post.ti)
     local expires = (post.ex or 0) > 0 and (" · until " .. ns.When(post.ex)) or ""
-    detail.meta:SetText(("%s · %s%s"):format(ns.ColoredName(selected.author), ns.When(post.t), expires))
+    local audience = selected.public and ns.Paint("acid", "In Guild News: everyone sees it") or "Officers only"
+    detail.meta:SetText(("%s · %s%s\n%s"):format(ns.ColoredName(selected.author), ns.When(post.t), expires, audience))
     detail.text:SetText(post.b)
     detail.body:SetHeight(detail.title:GetStringHeight() + detail.text:GetStringHeight() + 40)
     local mine = selected.author == ns.MyGUID()
     detail.edit:SetShown(mine)
     detail.remove:SetShown(mine)
     detail.edit:SetScript("OnClick", function()
-        EditPost(post)
+        EditPost(post, selected.public)
     end)
     detail.remove:SetScript("OnClick", function()
         UI.Confirm("Remove this post?", function()

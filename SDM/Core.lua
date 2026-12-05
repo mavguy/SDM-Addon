@@ -305,14 +305,14 @@ end)
 
 -- Settings (SDMSettings: this account's choices) and state (SDMState: what
 -- this account has seen; never shared). Both are ready at ADDON_LOADED.
-ns.NEWS_KINDS = { "ding", "death", "epic", "boss", "prof", "join" }
+ns.NEWS_KINDS = { "post", "ding", "death", "epic", "boss", "prof", "join" }
 local DEFAULTS = {
     news = {
-        -- Show me: "popup", "chat", "feed" or "off"
-        show = { ding = "chat", death = "chat", epic = "feed", boss = "chat", prof = "feed", join = "chat" },
+        -- Show me: "popup", "chat", "feed" or "off" (post: officers' posts in
+        -- Guild News, which can't be "off")
+        show = { post = "popup", ding = "chat", death = "chat", epic = "feed", boss = "chat", prof = "feed", join = "chat" },
         -- Share mine
         share = { ding = true, death = false, epic = true, boss = true, prof = true },
-        dingEvery = 1,
         sound = true,
         quietInstances = true,
     },
@@ -457,7 +457,9 @@ function ns.FindMember(text)
     end
 end
 
--- Alt links officers set, newest per alt: [alt GUID] = { a, m, t }.
+-- Alt links officers set, newest per alt: [alt GUID] = { a, m, t }. m is the
+-- main, the alt itself (an officer says it is a main), or "" (an officer took
+-- the officers' links back: the other signs decide again).
 local officerLinks
 function ns.OfficerLinks()
     if officerLinks then
@@ -507,13 +509,9 @@ function ns.ForgetLinks()
     mainCache, nameIndex = {}, nil
 end
 
--- Has the owner set this character as a main?
-function ns.IsSetMain(guid)
-    local record = guid and ns.Records()[guid]
-    return record ~= nil and record.mn == guid
-end
-
 -- A character in a guild rank named for alts ("Alt", "Alts", "Officer Alt").
+-- Every other rank can be a main (Guild Master, Officer, Veteran, Member,
+-- Initiate, ...); a character in an alt rank never is one.
 function ns.IsAltRank(guid)
     local member = guid and ns.Members()[guid]
     local rank = member and type(member.rk) == "string" and member.rk:lower()
@@ -521,6 +519,26 @@ function ns.IsAltRank(guid)
         return false
     end
     return rank == "alt" or rank == "alts" or rank:match("^alts?[%s%p]") ~= nil or rank:match("[%s%p]alts?$") ~= nil
+end
+
+-- What a character's owner chose for it: its own GUID (it is a main), its
+-- main's GUID, or nil (nothing chosen). "I am a main" from a character in an
+-- alt rank doesn't count: it can't be one.
+function ns.OwnMainChoice(guid)
+    local record = guid and ns.Records()[guid]
+    local choice = record and record.mn
+    if type(choice) ~= "string" or choice == "" then
+        return nil
+    end
+    if choice == guid and ns.IsAltRank(guid) then
+        return nil
+    end
+    return choice
+end
+
+-- Has the owner set this character as a main?
+function ns.IsSetMain(guid)
+    return guid ~= nil and ns.OwnMainChoice(guid) == guid
 end
 
 -- The main of a character, first that applies:
@@ -535,16 +553,17 @@ end
 local function ResolveMain(guid, depth)
     local record = ns.Records()[guid]
     local link = ns.OfficerLinks()[guid]
+    local choice = ns.OwnMainChoice(guid)
     local main
-    if link then
+    if link and link.m ~= "" then
         if link.m == guid then
             return guid
         end
         main = link.m
-    elseif record and record.mn == guid then
+    elseif choice == guid then
         return guid
-    elseif record and record.mn and record.mn ~= "" then
-        main = record.mn
+    elseif choice then
+        main = choice
     elseif not record then
         local claim = ns.Claims()[guid]
         main = claim and claim.m
@@ -565,13 +584,18 @@ local function ResolveMain(guid, depth)
     if not main then
         return guid
     end
+    local top = main
     if (depth or 0) < 2 then
         local further = ns.MainOf(main, (depth or 0) + 1)
         if further ~= guid then
-            return further
+            top = further
         end
     end
-    return main
+    -- a character in the Alt rank is nobody's main
+    if ns.IsAltRank(top) then
+        return guid
+    end
+    return top
 end
 
 function ns.MainOf(guid, depth)

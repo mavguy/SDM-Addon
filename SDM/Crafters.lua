@@ -488,7 +488,9 @@ end
 
 -- Recipes the guild can make: { { recipeID, name, sl, prof, crafters, count
 -- (crafters in the guild), online (of them), itemID, quality, level, usable } }.
--- options: { usable = only what this character can use, sort = { key =
+-- options: { usable = only what this character can use, quality = only items
+-- of exactly this quality (3 rare, 4 epic, 5 legendary; a recipe that makes
+-- no item, or one the game hasn't loaded yet, has none), sort = { key =
 -- "name" | "level" | "crafters", desc } }.
 function Crafters.Search(text, skillLine, limit, options)
     text = strtrim(text or ""):lower()
@@ -522,7 +524,7 @@ function Crafters.Search(text, skillLine, limit, options)
                 local facts = entry.itemID and Crafters.ItemFacts(entry.itemID) or {}
                 entry.quality, entry.level = facts.quality, facts.level
                 entry.usable = Crafters.Usable(facts, class, level)
-                if entry.usable or not options.usable then
+                if (entry.usable or not options.usable) and (not options.quality or entry.quality == options.quality) then
                     list[#list + 1] = entry
                 end
             end

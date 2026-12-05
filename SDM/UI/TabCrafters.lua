@@ -2,14 +2,25 @@
 --   * The profession dropdown shows that profession's recipes.
 --   * Each recipe's name is in the colour of the item it makes (poor to
 --     legendary), with the level needed to use that item.
+--   * The quality dropdown keeps only rare, epic or legendary items.
 --   * "Usable" keeps only what the character you're on can use: its level,
 --     and the armour and weapons its class can wear and wield.
---   * Pick a recipe to see who can make it, and whisper them.
+--   * Pick a recipe to see who can make it, and whisper them (the chat icon).
 local _, ns = ...
 local UI = ns.UI
 
 -- the game's item quality colours
 local QUALITY = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff" }
+
+-- the quality filter: every recipe, or only items of one quality
+local RARE, EPIC, LEGENDARY = 3, 4, 5
+local QUALITIES = {
+    { 0, "All qualities" },
+    { RARE, ("|cff%sRare|r"):format(QUALITY[RARE]) },
+    { EPIC, ("|cff%sEpic|r"):format(QUALITY[EPIC]) },
+    { LEGENDARY, ("|cff%sLegendary|r"):format(QUALITY[LEGENDARY]) },
+}
+local QUALITY_NAME = { [RARE] = "rare", [EPIC] = "epic", [LEGENDARY] = "legendary" }
 
 local COLUMNS = {
     { key = "name", label = "Recipe", x = 4, w = 232 },
@@ -45,7 +56,16 @@ local function Build(panel)
         panel.selected = nil
         UI.Refresh()
     end)
-    panel.profButton:SetPoint("LEFT", panel.search, "RIGHT", 12, 0)
+    panel.profButton:SetPoint("LEFT", panel.search, "RIGHT", 10, 0)
+    panel.quality = 0
+    panel.qualityButton = UI.Choice(panel, 124, QUALITIES, function()
+        return panel.quality
+    end, function(value)
+        panel.quality = value
+        panel.selected = nil
+        UI.Refresh()
+    end)
+    panel.qualityButton:SetPoint("LEFT", panel.profButton, "RIGHT", 6, 0)
     panel.usable = false
     panel.usableCheck = UI.Check(panel, "Usable", function()
         return panel.usable
@@ -53,7 +73,7 @@ local function Build(panel)
         panel.usable = value
         UI.Refresh()
     end)
-    panel.usableCheck:SetPoint("LEFT", panel.profButton, "RIGHT", 10, 0)
+    panel.usableCheck:SetPoint("LEFT", panel.qualityButton, "RIGHT", 8, 0)
     panel.usableCheck:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Usable", 1, 1, 1)
@@ -126,17 +146,19 @@ local function Build(panel)
     d.sub:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -4)
     d.sub:SetWidth(240)
     d.list = UI.List(d, 26, function(row)
-        row.name = UI.Text(row, "GameFontHighlight")
-        row.name:SetPoint("LEFT", 4, 0)
-        row.name:SetPoint("RIGHT", -124, 0)
-        row.name:SetWordWrap(false)
-        row.whisper = UI.Button(row, "Whisper", 70)
-        row.whisper:SetHeight(20)
+        -- the whisper button is the game's chat icon: the word took the
+        -- room the skill needs ("174/225" used to wrap onto two lines)
+        row.whisper = UI.WhisperButton(row, 22)
         row.whisper:SetPoint("RIGHT", -2, 0)
         -- skill in its own column, so a long name doesn't push it out
         row.skill = UI.Text(row, "GameFontHighlightSmall", "grey", "RIGHT")
-        row.skill:SetPoint("RIGHT", row.whisper, "LEFT", -6, 0)
-        row.skill:SetWidth(46)
+        row.skill:SetPoint("RIGHT", row.whisper, "LEFT", -8, 0)
+        row.skill:SetWidth(64)
+        row.skill:SetWordWrap(false)
+        row.name = UI.Text(row, "GameFontHighlight")
+        row.name:SetPoint("LEFT", 4, 0)
+        row.name:SetPoint("RIGHT", row.skill, "LEFT", -6, 0)
+        row.name:SetWordWrap(false)
     end, function(row, crafter)
         local text = ns.ColoredName(crafter.guid)
         if not crafter.online then
@@ -144,9 +166,7 @@ local function Build(panel)
         end
         row.name:SetText(text)
         row.skill:SetText(crafter.rank and tostring(crafter.rank) or "")
-        row.whisper:SetScript("OnClick", function()
-            ns.OpenWhisper(ns.NameOf(crafter.guid))
-        end)
+        row.whisper:SetName(ns.NameOf(crafter.guid))
     end)
     d.list:SetPoint("TOPLEFT", 8, -50)
     d.list:SetPoint("BOTTOMRIGHT", -8, 8)
@@ -164,14 +184,18 @@ local function Refresh(panel)
         panel.prof = 0
     end
     panel.profButton:SetOptions(options)
+    panel.qualityButton:Refresh()
     panel.usableCheck:Refresh()
     panel.columns:Refresh()
 
     local text = panel.search:GetText() or ""
     local skillLine = panel.prof ~= 0 and panel.prof or nil
-    local items = ns.Crafters.Search(text, skillLine, 400, { usable = panel.usable, sort = panel.sort })
+    local quality = panel.quality ~= 0 and panel.quality or nil
+    local items = ns.Crafters.Search(text, skillLine, 400, { usable = panel.usable, quality = quality, sort = panel.sort })
     if strtrim(text) ~= "" then
         panel.list.emptyMessage = "No recipe matches that."
+    elseif quality then
+        panel.list.emptyMessage = ("No %s items here%s."):format(QUALITY_NAME[quality], panel.usable and " that this character can use" or "")
     elseif panel.usable then
         panel.list.emptyMessage = "Nothing here this character can use yet."
     else

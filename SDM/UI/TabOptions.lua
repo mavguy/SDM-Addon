@@ -4,11 +4,14 @@ local _, ns = ...
 local UI = ns.UI
 
 local SHOW = { { "popup", "Pop-up card" }, { "chat", "Chat line" }, { "feed", "Feed only" }, { "off", "Hidden" } }
+-- officers' posts in Guild News can be quiet, but not hidden
+local SHOW_POSTS = { SHOW[1], SHOW[2], SHOW[3] }
 local KIND_LABELS = {
-    ding = "Dings (level ups)", death = "Deaths", epic = "Epics", boss = "First boss kills", prof = "Profession milestones", join = "New members",
+    post = "Officer posts", ding = "Levels (10, 20, 30...)", death = "Deaths", epic = "Epics", boss = "First boss kills", prof = "Profession milestones", join = "New members",
 }
+-- kinds a member's own addon notes, so sharing them is theirs to choose
+local SHARED = { ding = true, death = true, epic = true, boss = true, prof = true }
 local MAP_SHARE = { { "guild", "With the guild" }, { "group", "With my group only" }, { "off", "Nobody" } }
-local DING_EVERY = { { 1, "Every level" }, { 5, "Every 5 levels" }, { 10, "Every 10 levels" } }
 local TIME_MODE = { { "server", "Server time" }, { "local", "My local time" } }
 
 local ROW = 28
@@ -89,7 +92,7 @@ local function Build(panel)
     shareLabel:SetText("Share mine")
     for _, kind in ipairs(ns.NEWS_KINDS) do
         Label(KIND_LABELS[kind])
-        local show = UI.Choice(page, 150, SHOW, function()
+        local show = UI.Choice(page, 150, kind == "post" and SHOW_POSTS or SHOW, function()
             return settings.news.show[kind]
         end, function(value)
             settings.news.show[kind] = value
@@ -97,7 +100,7 @@ local function Build(panel)
         end)
         show:SetPoint("TOPLEFT", 196, y)
         widgets[#widgets + 1] = show
-        if kind ~= "join" then
+        if SHARED[kind] then
             local share = UI.Check(page, "", function()
                 return settings.news.share[kind]
             end, function(value)
@@ -108,11 +111,6 @@ local function Build(panel)
         end
         y = y - ROW
     end
-    Choice("Ding pop-ups", 150, DING_EVERY, function()
-        return settings.news.dingEvery
-    end, function(value)
-        settings.news.dingEvery = value
-    end)
     Check("Play a sound with pop-ups", function()
         return settings.news.sound
     end, function(value)
@@ -164,7 +162,7 @@ local function Build(panel)
     end, function(value)
         settings.scout = value
     end)
-    Check("Officer Board pop-ups at login (officers)", function()
+    Check("Pop-ups for officers-only posts on the Officer Board (officers)", function()
         return settings.board.popups
     end, function(value)
         settings.board.popups = value

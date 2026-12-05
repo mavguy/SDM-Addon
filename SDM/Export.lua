@@ -170,12 +170,13 @@ function Export.Build()
         table.insert(data.events, out)
     end
 
-    for _, item in ipairs(ns.News.Feed(true)) do
-        table.insert(data.news, { t = item.t, kind = item.kind, who = item.who, value = item.a, detail = item.s, text = Plain(ns.News.Text(item)) })
-    end
-
-    -- the Officer Board is for officers only, so its posts never leave the game
+    -- officers' posts never leave the game, not even the ones in Guild News
     -- (data.board stays, empty, for the website's format)
+    for _, item in ipairs(ns.News.Feed(true)) do
+        if item.kind ~= "post" then
+            table.insert(data.news, { t = item.t, kind = item.kind, who = item.who, value = item.a, detail = item.s, text = Plain(ns.News.Text(item)) })
+        end
+    end
 
     for _, join in pairs(ns.Recruit.Joins()) do
         table.insert(data.recruits, {

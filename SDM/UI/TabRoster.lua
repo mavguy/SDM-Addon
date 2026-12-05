@@ -117,16 +117,30 @@ local function ClassOptions()
 end
 
 -- Our own main button: "Set as main" until this character is one, then
--- "Link alts".
+-- "Link alts". On a character in the Alt rank (which can't be a main) it
+-- picks its main instead.
 local function MainButton()
     local me = ns.MyGUID()
-    if ns.IsSetMain(me) then
+    if ns.IsAltRank(me) then
+        UI.PickMain(me)
+    elseif ns.IsSetMain(me) then
         UI.LinkAlts(me)
     else
-        ns.Profile.SetMain()
-        ns.Print("%s is set as your main. Now link its alts.", ns.ColoredName(me))
+        local ok, err = ns.Profile.SetMain()
+        if ok then
+            ns.Print("%s is set as your main. Now link its alts.", ns.ColoredName(me))
+        else
+            ns.Print(err)
+        end
         UI.Refresh()
     end
+end
+
+local function MainButtonText(guid)
+    if ns.IsAltRank(guid) then
+        return ns.MainOf(guid) ~= guid and "Change main" or "Pick main"
+    end
+    return ns.IsSetMain(guid) and "Link alts" or "Set as main"
 end
 
 local function NoteDialog(guid)
@@ -481,10 +495,13 @@ local function ShowProfile(panel, guid)
     p.whisper:SetShown(not mine)
     p.invite:SetShown(not mine and member.on == true)
     p.setMain:SetShown(mine)
-    p.setMain:SetText(ns.IsSetMain(guid) and "Link alts" or "Set as main")
+    p.setMain:SetText(MainButtonText(guid))
     p.specPick:SetShown(mine)
     p.editNote:SetShown(canEditNote)
     p.link:SetShown(officer and not mine)
+    -- an unlinked character in the Alt rank can't have alts: its main is picked
+    local pickMain = ns.IsAltRank(guid) and ns.MainOf(guid) == guid
+    p.link:SetText(pickMain and "Set main" or "Link alts")
     p.editNote:ClearAllPoints()
     p.link:ClearAllPoints()
     if mine then
@@ -500,7 +517,11 @@ local function ShowProfile(panel, guid)
             ns.InviteToGroup(member.n)
         end)
         p.link:SetScript("OnClick", function()
-            UI.LinkAlts(ns.MainOf(guid))
+            if pickMain then
+                UI.PickMain(guid)
+            else
+                UI.LinkAlts(ns.MainOf(guid))
+            end
         end)
     end
     p.editNote:SetScript("OnClick", function()

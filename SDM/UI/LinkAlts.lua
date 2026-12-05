@@ -5,13 +5,16 @@
 --   * On your own main the links are yours. An alt that runs SDM agrees first:
 --     by itself when it's on the same account, or it's asked when it logs in.
 --   * Officers can do the same for anyone's main; their links win.
+--   * A character in the Alt rank can't be a main: from there the same box
+--     picks its main instead (UI.PickMain).
 local _, ns = ...
 local UI = ns.UI
 
 local ROWS = 9
 
 -- Guild members whose name starts with the text (or a word of it does).
-local function Matches(text, mainGUID, exclude)
+-- mains: only characters that can be a main (not in the Alt rank).
+local function Matches(text, mainGUID, exclude, mains)
     text = (text or ""):lower()
     local list = {}
     for guid, member in pairs(ns.Members()) do
@@ -19,7 +22,7 @@ local function Matches(text, mainGUID, exclude)
         local lower = name:lower()
         local full = lower:sub(1, #text) == text
         local word = full or lower:find(" " .. text, 1, true) ~= nil
-        if word and guid ~= mainGUID and not exclude[guid] then
+        if word and guid ~= mainGUID and not exclude[guid] and not (mains and ns.IsAltRank(guid)) then
             list[#list + 1] = { guid = guid, name = name, full = full, online = member.on == true }
         end
     end
@@ -92,34 +95,40 @@ function UI.LinkAlts(mainGUID)
         else
             ok, err = ns.Profile.OfficerLink(guid, mainGUID)
         end
-        holder.error:SetText(ok and "" or (err or ""))
+        holder:Say(not ok and err)
         holder:Refresh()
     end
 
     local function Unlink(guid)
+        local ok, err = true, nil
         if own then
             ns.Profile.UnlinkAlt(guid)
         else
-            ns.Profile.OfficerLink(guid, guid)
+            ok, err = ns.Profile.OfficerUnlink(guid)
         end
+        holder:Say(not ok and err)
         holder:Refresh()
     end
 
     local function Build(parent)
         holder = CreateFrame("Frame", nil, parent)
         holder:SetSize(360, 44 + ROWS * 24 + 16)
+        -- one line: how to use it, or (in red) why the last try didn't work
         local hint = UI.Text(holder, "GameFontHighlightSmall", "muted")
         hint:SetPoint("TOPLEFT")
-        hint:SetText("Type an alt's name, then Tab, Enter or click to link it.")
+        hint:SetPoint("RIGHT")
+        hint:SetWordWrap(false)
+        holder.hint = hint
+        function holder:Say(problem)
+            self.problem = problem or nil
+            hint:SetText(problem and ns.Paint("red", problem) or "Type an alt's name, then Tab, Enter or click to link it.")
+        end
+        holder:Say(nil)
         holder.box = UI.NameBox(holder, 230, function(text)
             local _, linked = Alts()
             return Matches(text, mainGUID, linked)
         end, Link)
         holder.box:SetPoint("TOPLEFT", 6, -18)
-        holder.error = UI.Text(holder, "GameFontHighlightSmall", "red")
-        holder.error:SetPoint("LEFT", holder.box, "RIGHT", 10, 0)
-        holder.error:SetPoint("RIGHT", 0, 0)
-        holder.error:SetWordWrap(false)
         holder.rows = {}
         for i = 1, ROWS do
             local row = CreateFrame("Frame", nil, holder)
@@ -177,6 +186,92 @@ function UI.LinkAlts(mainGUID)
         return true
     end, { ok = "Done", cancel = false })
     UI.linkAlts = holder
+    holder.box:SetFocus()
+    return holder
+end
+
+-- Picking the main of a character that can't be one itself (it is in the Alt
+-- rank): its owner on their own alt, or an officer for anyone's.
+function UI.PickMain(altGUID)
+    local me = ns.MyGUID()
+    altGUID = altGUID or me
+    local own = altGUID == me
+    if not ns.Members()[altGUID] or (not own and not ns.IsOfficer()) then
+        return
+    end
+    local holder
+
+    local function Pick(guid, text)
+        local ok, err
+        if not guid then
+            guid = ns.FindMember(text)
+        end
+        if not guid then
+            ok, err = false, ("Nobody in the guild is called %s."):format(text)
+        elseif guid == altGUID then
+            ok, err = false, "That's the same character."
+        elseif own then
+            ok, err = ns.Profile.SetMain(ns.MainOf(guid))
+        else
+            ok, err = ns.Profile.OfficerLink(altGUID, guid)
+        end
+        holder:Say(not ok and err)
+        holder:Refresh()
+        if ok then
+            ns.Print("%s is linked as an alt of %s.", ns.ColoredName(altGUID), ns.ColoredName(ns.MainOf(altGUID)))
+            UI.Refresh()
+        end
+    end
+
+    local function Build(parent)
+        holder = CreateFrame("Frame", nil, parent)
+        holder:SetSize(360, 78)
+        local hint = UI.Text(holder, "GameFontHighlightSmall", "muted")
+        hint:SetPoint("TOPLEFT")
+        hint:SetPoint("RIGHT")
+        hint:SetWordWrap(false)
+        function holder:Say(problem)
+            self.problem = problem or nil
+            hint:SetText(problem and ns.Paint("red", problem) or "Type the main's name, then Tab, Enter or click.")
+        end
+        holder:Say(nil)
+        holder.box = UI.NameBox(holder, 230, function(text)
+            return Matches(text, altGUID, {}, true)
+        end, Pick)
+        holder.box:SetPoint("TOPLEFT", 6, -18)
+        holder.now = UI.Text(holder, "GameFontHighlight", "white")
+        holder.now:SetPoint("TOPLEFT", 2, -52)
+        holder.now:SetPoint("RIGHT", -74, 0)
+        holder.now:SetWordWrap(false)
+        holder.remove = UI.FlatButton(holder, "Remove", 66, 20, function()
+            local ok, err = true, nil
+            if own then
+                ok, err = ns.Profile.SetMain("")
+            else
+                ok, err = ns.Profile.OfficerUnlink(altGUID)
+            end
+            holder:Say(not ok and err)
+            holder:Refresh()
+            UI.Refresh()
+        end)
+        holder.remove:SetPoint("TOPRIGHT", 0, -50)
+        function holder:Refresh()
+            local main = ns.MainOf(altGUID)
+            local linked = main ~= altGUID
+            self.now:SetText(linked and ("Now: alt of " .. ns.ColoredName(main)) or ns.Paint("dim", "Not linked to a main yet."))
+            self.remove:SetShown(linked)
+        end
+        holder:Refresh()
+        return holder
+    end
+
+    local title = own and "Pick this character's main" or ("Pick the main of " .. ns.NameOf(altGUID))
+    UI.Dialog(title, {
+        { key = "main", label = own and "This character is in the Alt rank. It shares its main's Flea Points." or "Officer: this link wins over everyone else's.", kind = "custom", build = Build, height = 78 },
+    }, function()
+        return true
+    end, { ok = "Done", cancel = false })
+    UI.pickMain = holder
     holder.box:SetFocus()
     return holder
 end

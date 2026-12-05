@@ -126,6 +126,52 @@ UI.Button = function(parent, label, width, onClick)
     return UI.FlatButton(parent, label, width, 22, onClick)
 end
 
+-- A small square button with an icon in place of a word. button.tip: its
+-- tooltip (what the word would have said).
+function UI.IconButton(parent, texture, size, onClick)
+    size = size or 22
+    local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    button:SetSize(size, size)
+    UI.Backdrop(button, C.surface, C.line)
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("CENTER")
+    icon:SetSize(size - 6, size - 6)
+    icon:SetTexture(texture)
+    button.icon = icon
+    button:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(C.acid[1], C.acid[2], C.acid[3], 1)
+        if self.tip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.tip, 1, 1, 1)
+            GameTooltip:Show()
+        end
+    end)
+    button:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(C.line[1], C.line[2], C.line[3], 1)
+        GameTooltip:Hide()
+    end)
+    if onClick then
+        button:SetScript("OnClick", onClick)
+    end
+    return button
+end
+
+-- The whisper button of a list row: the game's own whisper icon, so it takes
+-- the room of an icon, not of the word. button:SetName(name) says who.
+UI.WHISPER_ICON = "Interface\\ChatFrame\\UI-ChatWhisperIcon"
+function UI.WhisperButton(parent, size)
+    local button = UI.IconButton(parent, UI.WHISPER_ICON, size or 22, function(self)
+        if self.name then
+            ns.OpenWhisper(self.name)
+        end
+    end)
+    function button:SetName(name)
+        self.name = name
+        self.tip = name and ("Whisper " .. name) or nil
+    end
+    return button
+end
+
 function UI.Check(parent, label, get, set)
     local check = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
     check:SetSize(24, 24)
@@ -812,14 +858,23 @@ function UI.NameBox(parent, width, source, onPick)
     box.rows = {}
     box.matches = {}
     box.pick = 1
+    -- A click on a suggestion: the game takes the focus from the box before
+    -- the row hears of the click (seen in the WoW: Forever client, 2026-12-04:
+    -- focus lost, then mouse down, then the click). So the list stays for a
+    -- moment after the focus goes, the row acts on the press, and the box
+    -- gets the focus back for the next name.
+    local function Press(self)
+        if self.match and list:IsShown() then
+            box:Take(self.match, true)
+        end
+    end
     for i = 1, 8 do
         local row = UI.FlatButton(list, "", (width or 220) + 4, 18)
         row:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 19)
         row.text:ClearAllPoints()
         row.text:SetPoint("LEFT", 8, 0)
-        row:SetScript("OnClick", function(self)
-            box:Take(self.match)
-        end)
+        row:SetScript("OnMouseDown", Press)
+        row:SetScript("OnClick", Press)
         row:Hide()
         box.rows[i] = row
     end
@@ -838,15 +893,21 @@ function UI.NameBox(parent, width, source, onPick)
         list:SetShown(#self.matches > 0 and self:HasFocus())
     end
 
-    function box:Take(match)
+    function box:Take(match, refocus)
         local text = strtrim(self:GetText() or "")
         match = match or self.matches[self.pick]
         list:Hide()
         self:SetText("")
         self.typed = ""
         self.matches = {}
+        for _, row in ipairs(self.rows) do
+            row.match = nil
+        end
         if match or text ~= "" then
             onPick(match and match.guid, match and match.name or text)
+        end
+        if refocus and self:IsVisible() then
+            self:SetFocus()
         end
     end
 
@@ -855,13 +916,20 @@ function UI.NameBox(parent, width, source, onPick)
             return
         end
         -- what was typed, before the filled-in part
+        local before = self.typed or ""
         local text = self:GetText() or ""
         local cursor = self:GetCursorPosition() or #text
         self.typed = text:sub(1, cursor)
         self.matches = self.typed ~= "" and source(self.typed) or {}
         self.pick = 1
         local first = self.matches[1]
-        if first and first.name and first.name:lower():sub(1, #self.typed) == self.typed:lower() and #first.name > #self.typed then
+        -- The rest of the best match is filled in while typing forward only.
+        -- After a Backspace (what is left is the start of what was typed)
+        -- nothing is filled in: or the filled-in part would come straight
+        -- back, and a mistyped letter could never be taken away (seen in the
+        -- WoW: Forever client, 2026-12-04).
+        local deleting = before:sub(1, #self.typed) == self.typed
+        if not deleting and first and first.name and first.name:lower():sub(1, #self.typed) == self.typed:lower() and #first.name > #self.typed then
             self:SetText(self.typed .. first.name:sub(#self.typed + 1))
             self:SetCursorPosition(#self.typed)
             self:HighlightText(#self.typed, -1)
@@ -890,8 +958,13 @@ function UI.NameBox(parent, width, source, onPick)
         self:HighlightText(#(self.typed or ""), -1)
         self:ShowMatches()
     end)
-    box:SetScript("OnEditFocusLost", function()
-        list:Hide()
+    box:SetScript("OnEditFocusLost", function(self)
+        -- not at once: a click on a suggestion takes the focus first
+        C_Timer.After(0.3, function()
+            if not self:HasFocus() then
+                list:Hide()
+            end
+        end)
     end)
     box:SetScript("OnEscapePressed", function(self)
         list:Hide()

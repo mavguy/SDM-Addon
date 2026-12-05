@@ -1,6 +1,6 @@
 -- UI/TabNews.lua: the guild news feed. Members' names in it (who the news is
 -- about, and who invited a new member) are links: a click opens their Roster
--- profile.
+-- profile. An officer's post opens to read on a click anywhere on its row.
 local _, ns = ...
 local UI = ns.UI
 
@@ -10,6 +10,18 @@ local function ShowItem(row)
         GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(item.a)
         GameTooltip:Show()
+    elseif item and item.kind == "post" and item.post then
+        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+        GameTooltip:SetText(item.post.ti, 1, 1, 1, 1, true)
+        local body = item.post.b
+        if body ~= "" then
+            if #body > 240 then
+                body = ns.Clip(body, 240) .. "..."
+            end
+            GameTooltip:AddLine(body, 0.86, 0.86, 0.82, true)
+        end
+        GameTooltip:AddLine("Click to read it.", 0.72, 0.91, 0.36)
+        GameTooltip:Show()
     end
 end
 
@@ -18,7 +30,7 @@ local function Build(panel)
     header:SetPoint("TOPLEFT", 4, -2)
     local hint = UI.Text(panel, "GameFontHighlightSmall", "grey")
     hint:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-    hint:SetText("Dings, deaths, epics, first boss kills, professions and new members. Click a name to open their profile.")
+    hint:SetText("Officer posts, levels, deaths, epics, boss kills, professions, new members. Click a name or a post to open it.")
     local options = UI.Button(panel, "News options", 120, function()
         UI.Show("options")
     end)
@@ -35,12 +47,20 @@ local function Build(panel)
         row.when:SetPoint("RIGHT", -6, 0)
         row:SetScript("OnEnter", ShowItem)
         row:SetScript("OnLeave", GameTooltip_Hide)
-        -- a click on a member's name opens their Roster profile
+        -- a click on a member's name opens their Roster profile; a click
+        -- anywhere else on an officer's post opens the post
         row:SetHyperlinksEnabled(true)
-        row:SetScript("OnHyperlinkClick", function(_, link)
+        row:SetScript("OnHyperlinkClick", function(self, link)
             local guid = ns.News.LinkedMember(link)
             if guid then
                 UI.ShowMember(guid)
+            elseif ns.News.LinkedPost(link) then
+                UI.ShowPost(ns.News.LinkedPost(link))
+            end
+        end)
+        row:SetScript("OnClick", function(self)
+            if self.item and self.item.kind == "post" then
+                UI.ShowPost(self.item.key)
             end
         end)
         row:SetScript("OnHyperlinkEnter", function(self, link)
@@ -50,6 +70,11 @@ local function Build(panel)
                 GameTooltip:SetText(ns.NameOf(guid), 1, 1, 1)
                 GameTooltip:AddLine("Click to open their Roster profile.", 0.8, 0.8, 0.8)
                 GameTooltip:Show()
+            else
+                -- a post's title or an epic's item: the row's own tooltip (the
+                -- mouse can land on the link without the row hearing of it;
+                -- seen in the WoW: Forever client, 2026-12-04)
+                ShowItem(self)
             end
         end)
         row:SetScript("OnHyperlinkLeave", function(self)
@@ -60,12 +85,12 @@ local function Build(panel)
         end)
     end, function(row, item)
         row.icon:SetTexture(ns.News.ICONS[item.kind])
-        row.text:SetText(ns.News.Text(item, true))
+        row.text:SetText((item.pinned and ns.Paint("acid", "PINNED  ") or "") .. ns.News.Text(item, true))
         row.when:SetText(ns.Ago(item.t) .. " ago")
     end)
     panel.list:SetPoint("TOPLEFT", 0, -44)
     panel.list:SetPoint("BOTTOMRIGHT", 0, 0)
-    panel.list.emptyMessage = "No news yet. When guildmates with SDM ding, die, loot epics or kill bosses, it shows up here."
+    panel.list.emptyMessage = "No news yet. Officers' posts, and what guildmates with SDM get up to (level 10s, deaths, epics, boss kills), show up here."
 end
 
 local function Refresh(panel)

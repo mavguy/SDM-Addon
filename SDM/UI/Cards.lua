@@ -87,14 +87,15 @@ local function Card(name, width, height)
     return card
 end
 
--- The officer board ---------------------------------------------------------------------------------
+-- Posts: the officer board, and officers' posts in Guild News -------------------------------------
 
 local boardCard
 
-function UI.ShowBoardCard(items)
+-- items: board posts { { key, author, post, public } }. reading: opened by a
+-- click to read (else: new posts popping up).
+function UI.ShowBoardCard(items, reading)
     if not boardCard then
         boardCard = Card("SDMBoardCard", 440, 320)
-        boardCard.title:SetText("Officer Board")
         local scroll = CreateFrame("ScrollFrame", nil, boardCard, "UIPanelScrollFrameTemplate")
         scroll:SetPoint("TOPLEFT", 14, -62)
         scroll:SetPoint("BOTTOMRIGHT", -32, 44)
@@ -108,23 +109,31 @@ function UI.ShowBoardCard(items)
         boardCard.text:SetSpacing(3)
         boardCard.ok = UI.Button(boardCard, "Got it", 110)
         boardCard.ok:SetPoint("BOTTOMRIGHT", -12, 12)
-        boardCard.open = UI.Button(boardCard, "Open the board", 130, function()
-            boardCard:Hide()
-            UI.Open("board")
-        end)
+        boardCard.open = UI.Button(boardCard, "Open the board", 130)
         boardCard.open:SetPoint("RIGHT", boardCard.ok, "LEFT", -8, 0)
     end
+    -- only officers have the board: everyone else goes to Guild News
+    local officer = ns.IsOfficer()
     local lines = {}
     for _, item in ipairs(items) do
         local post = item.post
         lines[#lines + 1] = ns.Paint("white", post.ti) .. (post.pn and ns.Paint("acid", "  PINNED") or "")
-        lines[#lines + 1] = ns.Paint("grey", ("%s · %s"):format(ns.NameOf(item.author), ns.When(post.t)))
+        local audience = ""
+        if officer then
+            audience = item.public and " · in Guild News" or " · officers only"
+        end
+        lines[#lines + 1] = ns.Paint("grey", ("%s · %s%s"):format(ns.NameOf(item.author), ns.When(post.t), audience))
         if post.b ~= "" then
             lines[#lines + 1] = post.b
         end
         lines[#lines + 1] = " "
     end
-    boardCard.subtitle:SetText(("%d new %s"):format(#items, #items == 1 and "post" or "posts"))
+    boardCard.title:SetText(officer and "Officer Board" or "From the officers")
+    if reading then
+        boardCard.subtitle:SetText(#items == 1 and "A post" or ("%d posts"):format(#items))
+    else
+        boardCard.subtitle:SetText(("%d new %s"):format(#items, #items == 1 and "post" or "posts"))
+    end
     boardCard.text:SetText(table.concat(lines, "\n"))
     boardCard.body:SetHeight(math.max(10, boardCard.text:GetStringHeight() + 10))
     local function Dismiss()
@@ -133,7 +142,23 @@ function UI.ShowBoardCard(items)
     end
     boardCard.ok:SetScript("OnClick", Dismiss)
     boardCard.close:SetScript("OnClick", Dismiss)
+    boardCard.open:SetText(officer and "Open the board" or "Open Guild News")
+    boardCard.open:SetScript("OnClick", function()
+        Dismiss()
+        UI.Open(officer and "board" or "news")
+    end)
     boardCard:Show()
+end
+
+-- Opens one post to read (a click in Guild News, or on its link in chat).
+function UI.ShowPost(key)
+    local item = ns.Board.Find(key)
+    if not item then
+        ns.Print("That post was removed, or is for officers only.")
+        return false
+    end
+    UI.ShowBoardCard({ item }, true)
+    return true
 end
 
 -- Run scout ----------------------------------------------------------------------------------------------

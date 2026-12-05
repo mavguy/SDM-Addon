@@ -221,13 +221,25 @@ local function Relink(record, kind)
     ns.Touch(record, kind)
 end
 
--- Sets this character as a main (or picks its main: mainGUID).
+local ALT_RANK = "%s is in the Alt rank, so it can't be a main."
+
+-- Sets this character as a main (or picks its main: mainGUID; "": no choice).
 function Profile.SetMain(mainGUID)
-    local record = ns.MyRecord()
+    local record, me = ns.MyRecord(), ns.MyGUID()
     if not record then
         return false, "You aren't in the guild yet."
     end
-    record.mn = mainGUID or ns.MyGUID()
+    mainGUID = mainGUID or me
+    if mainGUID ~= "" then
+        if not ns.Members()[mainGUID] then
+            return false, "Nobody in the guild by that name."
+        end
+        if ns.IsAltRank(mainGUID) then
+            return false, mainGUID == me and "This character is in the Alt rank, so it can't be a main. Pick its main instead."
+                or ALT_RANK:format(ns.NameOf(mainGUID))
+        end
+    end
+    record.mn = mainGUID
     Relink(record, "P")
     return true
 end
@@ -243,6 +255,9 @@ function Profile.LinkAlt(altGUID)
     end
     if not ns.Members()[altGUID] then
         return false, "Nobody in the guild by that name."
+    end
+    if ns.IsAltRank(me) then
+        return false, "This character is in the Alt rank, so it can't be a main. Pick its main instead."
     end
     if ns.MainOf(me) == altGUID then
         return false, ("%s is your main. Link from there instead."):format(ns.NameOf(altGUID))
@@ -282,15 +297,16 @@ function Profile.AltState(mainGUID, altGUID)
         return "linked"
     end
     local link = ns.OfficerLinks()[altGUID]
-    if link then
+    if link and link.m ~= "" then
         return "officer", link.m
     end
     if ns.IsSetMain(altGUID) then
         return "theirMain"
     end
     local record = ns.Records()[altGUID]
-    if record and record.mn and record.mn ~= "" then
-        return "otherMain", record.mn
+    local choice = ns.OwnMainChoice(altGUID)
+    if choice then
+        return "otherMain", choice
     end
     local claim = ns.Claims()[altGUID]
     if claim and claim.m ~= mainGUID then
@@ -302,8 +318,26 @@ function Profile.AltState(mainGUID, altGUID)
     return "linked"
 end
 
+-- Our own officer link for a character: replaced (main: a GUID, or "" to
+-- take the officers' links back) or dropped (main nil).
+local function SetOfficerLink(record, altGUID, main)
+    record.al = record.al or {}
+    for i = #record.al, 1, -1 do
+        if record.al[i].a == altGUID then
+            table.remove(record.al, i)
+        end
+    end
+    if main then
+        if #record.al >= ns.LIMITS.altLinks then
+            table.remove(record.al, 1)
+        end
+        table.insert(record.al, { a = altGUID, m = main, t = Lib.Now() })
+    end
+end
+
 -- Officers link anyone's alt to a main (mainGUID nil or the character itself:
--- it is a main). Their links win over everything else.
+-- it is a main). Their links win over everything else. A character in the
+-- Alt rank can't be the main.
 function Profile.OfficerLink(altGUID, mainGUID)
     if not ns.IsOfficer() then
         return false, "Only officers can link other members' alts."
@@ -313,21 +347,57 @@ function Profile.OfficerLink(altGUID, mainGUID)
         return false, "Not in a guild."
     end
     mainGUID = mainGUID or altGUID
-    if mainGUID ~= altGUID and ns.MainOf(mainGUID) == altGUID then
-        return false, "That would make them each other's alt."
+    if not ns.Members()[altGUID] or not ns.Members()[mainGUID] then
+        return false, "Nobody in the guild by that name."
     end
-    record.al = record.al or {}
-    for i = #record.al, 1, -1 do
-        if record.al[i].a == altGUID then
-            table.remove(record.al, i)
+    if ns.IsAltRank(mainGUID) then
+        return false, ALT_RANK:format(ns.NameOf(mainGUID))
+    end
+    if mainGUID ~= altGUID then
+        local top = ns.MainOf(mainGUID)
+        if top == altGUID then
+            -- the other way round until now: the officer's word turns it
+            SetOfficerLink(record, mainGUID, mainGUID)
+        elseif top ~= mainGUID then
+            -- an alt of an alt is an alt of that alt's main
+            mainGUID = top
         end
     end
-    if #record.al >= ns.LIMITS.altLinks then
-        table.remove(record.al, 1)
-    end
-    table.insert(record.al, { a = altGUID, m = mainGUID, t = Lib.Now() })
+    SetOfficerLink(record, altGUID, mainGUID)
     Relink(record, "L")
     return true
+end
+
+-- An officer takes a character's link back. Officers' links go (ours, and an
+-- older one of another officer's); if the character then still counts as an
+-- alt by its owner's or its main's doing, the officer's word makes it a main
+-- of its own, unless it is in the Alt rank (those can't be mains: returns
+-- false and why).
+function Profile.OfficerUnlink(altGUID)
+    if not ns.IsOfficer() then
+        return false, "Only officers can unlink other members' alts."
+    end
+    local record = ns.MyRecord()
+    if not record or not altGUID then
+        return false, "Not in a guild."
+    end
+    SetOfficerLink(record, altGUID, nil)
+    ns.ForgetLinks()
+    local other = ns.OfficerLinks()[altGUID]
+    if other and other.m ~= "" then
+        SetOfficerLink(record, altGUID, "")
+        ns.ForgetLinks()
+    end
+    local ok, err = true, nil
+    if ns.MainOf(altGUID) ~= altGUID then
+        if ns.IsAltRank(altGUID) then
+            ok, err = false, ("%s is still linked: they or their main chose it, or their note says so."):format(ns.NameOf(altGUID))
+        else
+            SetOfficerLink(record, altGUID, altGUID)
+        end
+    end
+    Relink(record, "L")
+    return ok, err
 end
 
 -- A main linked this character as their alt. One of this account's own
@@ -340,7 +410,7 @@ function Profile.CheckClaims()
     end
     ns.state.characters[me] = ns.NameOf(me)
     local claim = ns.Claims()[me]
-    if not claim or (record.mn and record.mn ~= "") then
+    if not claim or ns.OwnMainChoice(me) then
         return {}
     end
     if ns.state.characters[claim.m] then
