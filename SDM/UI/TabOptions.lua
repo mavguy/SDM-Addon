@@ -8,8 +8,12 @@ local SHOW = { { "popup", "Pop-up card" }, { "chat", "Chat line" }, { "feed", "F
 local SHOW_POSTS = { SHOW[1], SHOW[2], SHOW[3] }
 local NEVER_HIDDEN = { post = true, poll = true }
 local KIND_LABELS = {
-    post = "Officer posts", poll = "Polls", ding = "Levels (10, 20, 30...)", death = "Deaths", epic = "Epics", boss = "First dungeon and raid clears", prof = "Profession milestones", join = "New members",
+    post = "Officer posts", poll = "Polls", ding = "Levels (10, 20, 30...)", death = "Deaths", epic = "Epics", boss = "Dungeon and raid clears", prof = "Profession milestones", join = "New members",
 }
+-- A label has 180 across before its dropdown: about 26 letters. A longer one
+-- is cut off with dots ("First dungeon and raid cle...", as 0.5.5 and 0.5.6
+-- showed it).
+UI.NEWS_LABELS = KIND_LABELS
 -- kinds a member's own addon notes, so sharing them is theirs to choose
 local SHARED = { ding = true, death = true, epic = true, boss = true, prof = true }
 local MAP_SHARE = { { "guild", "With the guild" }, { "group", "With my group only" }, { "off", "Nobody" } }

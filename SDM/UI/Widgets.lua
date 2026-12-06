@@ -463,6 +463,16 @@ function UI.ScrollArea(parent)
     return child, scroll
 end
 
+-- How wide a list's "nothing here" message may be: 360 at most, and never
+-- wider than the list itself (less a margin), so that in a narrow list (Polls,
+-- Events) it wraps instead of running over what is beside the list.
+function UI.EmptyTextWidth(listWidth)
+    if type(listWidth) ~= "number" or listWidth <= 0 then
+        return 360 -- not laid out yet
+    end
+    return math.max(80, math.min(360, listWidth - 24))
+end
+
 -- A scrolling list of rows. build(row) makes a row's parts once; fill(row,
 -- item, index) shows an item in it. list:SetItems(items).
 function UI.List(parent, rowHeight, build, fill)
@@ -544,6 +554,7 @@ function UI.List(parent, rowHeight, build, fill)
             track:Hide()
         end
         empty:SetShown(total == 0 and self.emptyMessage ~= nil)
+        empty:SetWidth(UI.EmptyTextWidth(self:GetWidth()))
         empty:SetText(self.emptyMessage or "")
     end
 

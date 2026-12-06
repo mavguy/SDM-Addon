@@ -3,6 +3,12 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 0.5.7 (2026-12-06)
+
+**Fixed**
+- **Polls tab: "No polls right now" ran over the tab buttons on the left.** The line a list shows when it has nothing in it now wraps inside its own list.
+- **Options: "First dungeon and raid clears" was cut off.** The row is now called "Dungeon and raid clears".
+
 ## 0.5.6 (2026-12-06)
 
 **New**
