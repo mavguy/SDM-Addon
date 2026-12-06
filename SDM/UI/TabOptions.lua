@@ -4,10 +4,11 @@ local _, ns = ...
 local UI = ns.UI
 
 local SHOW = { { "popup", "Pop-up card" }, { "chat", "Chat line" }, { "feed", "Feed only" }, { "off", "Hidden" } }
--- officers' posts in Guild News can be quiet, but not hidden
+-- officers' posts in Guild News and their polls can be quiet, but not hidden
 local SHOW_POSTS = { SHOW[1], SHOW[2], SHOW[3] }
+local NEVER_HIDDEN = { post = true, poll = true }
 local KIND_LABELS = {
-    post = "Officer posts", ding = "Levels (10, 20, 30...)", death = "Deaths", epic = "Epics", boss = "First dungeon and raid clears", prof = "Profession milestones", join = "New members",
+    post = "Officer posts", poll = "Polls", ding = "Levels (10, 20, 30...)", death = "Deaths", epic = "Epics", boss = "First dungeon and raid clears", prof = "Profession milestones", join = "New members",
 }
 -- kinds a member's own addon notes, so sharing them is theirs to choose
 local SHARED = { ding = true, death = true, epic = true, boss = true, prof = true }
@@ -29,6 +30,7 @@ local function Build(panel)
     local sync = UI.Button(panel, "Sync now", 84, function()
         ns.Sync.SendHello(true)
         ns.F.Sync.SendHello(true)
+        ns.P.Sync.SendHello(true)
         ns.Print("Asked the guild for anything you're missing.")
     end)
     sync:SetPoint("RIGHT", site, "LEFT", -12, 0)
@@ -92,7 +94,7 @@ local function Build(panel)
     shareLabel:SetText("Share mine")
     for _, kind in ipairs(ns.NEWS_KINDS) do
         Label(KIND_LABELS[kind])
-        local show = UI.Choice(page, 150, kind == "post" and SHOW_POSTS or SHOW, function()
+        local show = UI.Choice(page, 150, NEVER_HIDDEN[kind] and SHOW_POSTS or SHOW, function()
             return settings.news.show[kind]
         end, function(value)
             settings.news.show[kind] = value
@@ -130,7 +132,7 @@ local function Build(panel)
         settings.timeMode = value
         UI.Refresh()
     end)
-    Note("Events, the board and Flea Points show times on a 12-hour clock in this time.")
+    Note("Events, the board and Monkey Coins show times on a 12-hour clock in this time.")
     y = y - 8
 
     Section(ns.Map.available and "Map" or "Map (off: HereBeDragons didn't load)")

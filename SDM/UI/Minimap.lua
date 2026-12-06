@@ -16,7 +16,11 @@ local function Tooltip(owner)
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
     GameTooltip:AddLine("Sonic Death Monkey", ns.COLORS.gold[1], ns.COLORS.gold[2], ns.COLORS.gold[3])
     if ns.IsMemberPlus() then
-        GameTooltip:AddLine(("Your Flea Points: %d"):format(ns.Fleas.Balance(ns.MyGUID())), ns.COLORS.green[1], ns.COLORS.green[2], ns.COLORS.green[3])
+        GameTooltip:AddLine(("Your Monkey Coins: %d"):format(ns.Coins.Balance(ns.MyGUID())), ns.COLORS.green[1], ns.COLORS.green[2], ns.COLORS.green[3])
+    end
+    local waiting = #ns.Polls.Waiting()
+    if waiting > 0 then
+        GameTooltip:AddLine(waiting == 1 and "1 poll is waiting for your vote" or ("%d polls are waiting for your vote"):format(waiting), ns.COLORS.acid[1], ns.COLORS.acid[2], ns.COLORS.acid[3])
     end
     local fresh = #ns.Recruit.FreshMonkeys()
     if fresh > 0 then

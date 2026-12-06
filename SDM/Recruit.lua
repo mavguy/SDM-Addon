@@ -5,8 +5,8 @@
 --   invites are noted (who invited whom, and where they met) in the
 --     inviter's record, whatever way they invited (button, menu, /ginvite);
 --   joins and departures come from chat and the guild event log;
---   the Fresh Monkey Board, recruiter stats, the welcome kit, and the 5 Flea
---   Points an inviter earns when a recruit stays a week.
+--   the Fresh Monkey Board, recruiter stats, the welcome kit, and the 5
+--   Monkey Coins an inviter earns when a recruit stays a week.
 local _, ns = ...
 local Lib = LibGuildSync
 
@@ -451,25 +451,28 @@ end)
 
 -- The Fresh Monkey Board -----------------------------------------------------------------------------
 
--- Recruits of the last two weeks still in the guild: { { guid, name, j,
--- days, inviter, ig, w, l0, level, online, lo, daysLeft, awarded, alt,
--- altOf } }. alt: in the Alt rank or linked to a main (earns no FP);
--- altOf: that main.
+-- A Fresh Monkey is an Initiate: someone new, still in the Initiate rank.
+-- An alt never is one, whenever it joined: not a character in an alt rank,
+-- and not one linked to a main.
+local function CountsAsFresh(guid)
+    return ns.IsInitiate(guid) and ns.IsMain(guid)
+end
+
+-- The Initiates who joined in the last two weeks: { { guid, name, j, days,
+-- inviter, ig, w, l0, level, online, lo, daysLeft, awarded } }.
 function Recruit.FreshMonkeys()
     local list = {}
     local now = Lib.Now()
     local members = ns.Members()
     for _, join in pairs(Recruit.Joins()) do
         local member = join.g and members[join.g]
-        if member and join.j > now - FRESH_DAYS * ns.DAY then
+        if member and join.j > now - FRESH_DAYS * ns.DAY and CountsAsFresh(join.g) then
             local days = ns.Days(now - join.j)
-            local main = ns.MainOf(join.g)
             list[#list + 1] = {
-                alt = not ns.IsMain(join.g), altOf = main ~= join.g and main or nil,
                 guid = join.g, name = join.n, j = join.j, days = days, inviter = join.inv, ig = join.ig, w = join.w,
                 l0 = join.l0, level = member.l, online = member.on, lo = member.lo,
-                daysLeft = math.max(0, ns.Fleas.RECRUIT_DAYS - days),
-                awarded = ns.Fleas.HasRecruitAward(join.g),
+                daysLeft = math.max(0, ns.Coins.RECRUIT_DAYS - days),
+                awarded = ns.Coins.HasRecruitAward(join.g),
             }
         end
     end
@@ -480,8 +483,11 @@ function Recruit.FreshMonkeys()
 end
 
 function Recruit.IsFresh(guid)
+    if not CountsAsFresh(guid) then
+        return false
+    end
     for _, join in pairs(Recruit.Joins()) do
-        if join.g == guid and join.j > Lib.Now() - ns.Fleas.RECRUIT_DAYS * ns.DAY then
+        if join.g == guid and join.j > Lib.Now() - ns.Coins.RECRUIT_DAYS * ns.DAY then
             return true
         end
     end
@@ -698,7 +704,7 @@ function Recruit.Stats()
                 entry.invited = entry.invited + 1
             end
             local here = join.g and ns.Members()[join.g] ~= nil
-            local stayed7 = (here and now - join.j >= 7 * ns.DAY) or (join.g and ns.Fleas.HasRecruitAward(join.g))
+            local stayed7 = (here and now - join.j >= 7 * ns.DAY) or (join.g and ns.Coins.HasRecruitAward(join.g))
             if stayed7 then
                 entry.stayed7 = entry.stayed7 + 1
                 if date("%Y-%m", join.j) == thisMonth then
@@ -747,9 +753,9 @@ function Recruit.MonthTop5()
     return list
 end
 
--- Flea Points for recruits ---------------------------------------------------------------------------------
+-- Monkey Coins for recruits ---------------------------------------------------------------------------------
 
--- A recruit who stayed a week earns their inviter 5 FP. The inviter's own
+-- A recruit who stayed a week earns their inviter 5 coins. The inviter's own
 -- client writes it, or an officer's when the inviter isn't around.
 function Recruit.CheckAwards()
     if not ns.IsMemberPlus() then
@@ -760,14 +766,14 @@ function Recruit.CheckAwards()
     local officer = ns.IsOfficer()
     for key, join in pairs(ns.state.joins) do
         local recruit, inviter = join.g, join.ig
-        if recruit and inviter and ns.Members()[recruit] and ns.Members()[inviter] and now - join.j >= ns.Fleas.RECRUIT_DAYS * ns.DAY then
+        if recruit and inviter and ns.Members()[recruit] and ns.Members()[inviter] and now - join.j >= ns.Coins.RECRUIT_DAYS * ns.DAY then
             local departed = ns.state.departures[key]
-            local rejoined = departed and departed < join.j and departed > join.j - ns.Fleas.REJOIN_DAYS * ns.DAY
+            local rejoined = departed and departed < join.j and departed > join.j - ns.Coins.REJOIN_DAYS * ns.DAY
             local isAlt = not ns.IsMain(recruit)
-            if not rejoined and not isAlt and not ns.SameMain(recruit, inviter) and not ns.Fleas.HasRecruitAward(recruit) then
+            if not rejoined and not isAlt and not ns.SameMain(recruit, inviter) and not ns.Coins.HasRecruitAward(recruit) then
                 if inviter == me or officer then
-                    if ns.Fleas.AwardRecruit(recruit, inviter, join.j) and inviter == me then
-                        ns.Print("%s stayed a week: you earned %s!", join.n, ns.Paint("green", ns.Fleas.RECRUIT_POINTS .. " Flea Points"))
+                    if ns.Coins.AwardRecruit(recruit, inviter, join.j) and inviter == me then
+                        ns.Print("%s stayed a week: you earned %s!", join.n, ns.Paint("green", ns.MonkeyCoinsText(ns.Coins.RECRUIT_COINS)))
                     end
                 end
             end

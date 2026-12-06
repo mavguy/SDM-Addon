@@ -16,4 +16,11 @@ Ideas, not code, came from GuildHub (GPL) and GuildDB (no license stated; the si
 officer event edits), Boogies Guild Suite (no license stated; the character-sheet gear view and the
 profile docked beside the member card), and The Gooner Journeys (with Boogies: the update reminder).
 
+Polls (`Polls.lua`) were written for SDM after reading how other WoW: Forever guild addons do them. The
+ideas, not the code: Guild Together Forever (MIT; a closing time, totals only, one vote per player with
+alts counted as their main, and `!vote` by whisper for members without the addon), GuildDB and Guild
+Hall (no license stated; a question with a handful of answers, officers close and remove, results
+kept), Z-Guild Manager (changing or taking back a vote before the poll closes), GuildOS (MIT) and
+TheGuild (its own license; a chat line for a new poll).
+
 Artwork: the guild mascot are Sonic Death Monkey's own, from sdmguild.com. Inspired by the Monkey King (Sun Wukong) from the stage production Monkey: Journey to the West, designed by Jamie Hewlett. 

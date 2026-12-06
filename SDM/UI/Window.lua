@@ -11,12 +11,13 @@ local frame, current
 
 -- A tab: build(panel) once, refresh(panel) when shown and when data changes.
 -- options: { order (lower first; default: the order registered), visible =
--- function() (default: always) }.
+-- function() (default: always), count = function() (a number shown after
+-- the label while it is above 0: "Polls (2)") }.
 function UI.RegisterTab(id, label, build, refresh, options)
     options = options or {}
     table.insert(UI.tabs, {
         id = id, label = label, build = build, refresh = refresh,
-        order = options.order or #UI.tabs * 10, visible = options.visible,
+        order = options.order or #UI.tabs * 10, visible = options.visible, count = options.count,
     })
     table.sort(UI.tabs, function(a, b)
         return a.order < b.order
@@ -35,6 +36,10 @@ local function LayoutTabs()
         if tab.button then
             local shown = Visible(tab)
             tab.button:SetShown(shown)
+            if tab.count then
+                local n = shown and tab.count() or 0
+                tab.button:SetText(n > 0 and ("%s (%d)"):format(tab.label, n) or tab.label)
+            end
             if shown then
                 tab.button:ClearAllPoints()
                 tab.button:SetPoint("TOPLEFT", 0, y)
@@ -87,8 +92,8 @@ local function Build()
     subtitle:SetText("Est. 2006 · sdmguild.com")
     frame.status = UI.Text(frame, "GameFontHighlightSmall", "muted", "RIGHT")
     frame.status:SetPoint("TOPRIGHT", -36, -16)
-    frame.fp = UI.Text(frame, "GameFontNormal", "acid", "RIGHT")
-    frame.fp:SetPoint("TOPRIGHT", frame.status, "BOTTOMRIGHT", 0, -6)
+    frame.coins = UI.Text(frame, "GameFontNormal", "acid", "RIGHT")
+    frame.coins:SetPoint("TOPRIGHT", frame.status, "BOTTOMRIGHT", 0, -6)
     -- shown while a newer SDM is in use in the guild
     frame.update = UI.FlatButton(frame, "", 190, 22, function()
         ns.Update.Show()
@@ -201,9 +206,9 @@ function UI.Refresh()
     end
     frame.status:SetText(("%d members · %d online · %d with SDM"):format(members, online, withAddon))
     if ns.IsMemberPlus() then
-        frame.fp:SetText(("Your Flea Points: %d"):format(ns.Fleas.Balance(ns.MyGUID())))
+        frame.coins:SetText(("Your Monkey Coins: %d"):format(ns.Coins.Balance(ns.MyGUID())))
     else
-        frame.fp:SetText("")
+        frame.coins:SetText("")
     end
     local available = ns.Update.Available()
     frame.update:SetShown(available ~= nil)
@@ -228,6 +233,7 @@ local function RefreshSoon()
 end
 ns.On("DataChanged", RefreshSoon)
 ns.On("RosterUpdated", RefreshSoon)
-ns.On("FleasChanged", RefreshSoon)
+ns.On("CoinsChanged", RefreshSoon)
 ns.On("RecruitsChanged", RefreshSoon)
 ns.On("ItemsLoaded", RefreshSoon)
+ns.On("PollsChanged", RefreshSoon)

@@ -1,32 +1,32 @@
--- UI/TabFleas.lua: Flea Points: standings (sortable, filterable), each
+-- UI/TabCoins.lua: Monkey Coins: standings (sortable, filterable), each
 -- member's history with every undo kept visible, officer adjustments, and
--- what Flea Points are for.
+-- what Monkey Coins are for.
 local _, ns = ...
 local UI = ns.UI
-local Fleas
+local Coins
 
-local ABOUT = "Flea Points will be used to spend on future raid content when the raid is specified as a Flea Point raid. "
-    .. "More ways to earn Flea Points will be coming in the near future, currently focused on recruitment. "
-    .. "Note: Alts do not count towards Flea Points."
+local ABOUT = "Monkey Coins will be used to spend on future raid content when the raid is specified as a Monkey Coin raid. "
+    .. "More ways to earn Monkey Coins will be coming in the near future, currently focused on recruitment. "
+    .. "Note: Alts do not count towards Monkey Coins."
 
 local COLUMNS = {
     { label = "#", x = 0, w = 22, justify = "RIGHT" },
     { key = "name", label = "Name", x = 28, w = 140 },
     { key = "rank", label = "Rank", x = 172, w = 90 },
-    { key = "points", label = "Points", x = 266, w = 56, justify = "RIGHT" },
+    { key = "coins", label = "Coins", x = 266, w = 56, justify = "RIGHT" },
 }
 
 local function AdjustDialog(target)
-    UI.Dialog("Add or remove Flea Points", {
+    UI.Dialog("Add or remove Monkey Coins", {
         { key = "name", label = "Member", width = 220, default = target and ns.NameOf(target) },
-        { key = "amount", label = "Points (negative to remove)", kind = "number", width = 70, default = 5, hint = "whole numbers only" },
+        { key = "amount", label = "Coins (negative to remove)", kind = "number", width = 70, default = 5, hint = "whole numbers only" },
         { key = "reason", label = "Reason (everyone can see it)", width = 330, max = 80 },
     }, function(values)
         local guid = ns.FindMember(values.name or "")
         if not guid then
             return false, "Nobody in the guild by that name."
         end
-        return Fleas.Adjust(guid, values.amount, values.reason)
+        return Coins.Adjust(guid, values.amount, values.reason)
     end)
 end
 
@@ -34,7 +34,7 @@ local function UndoDialog(entry)
     UI.Dialog("Undo this entry?", {
         { key = "reason", label = "Reason (required; everyone can see it)", width = 330, max = 80 },
     }, function(values)
-        return Fleas.Reverse(entry.id, values.reason)
+        return Coins.Reverse(entry.id, values.reason)
     end)
 end
 
@@ -42,12 +42,12 @@ local function Standings(panel)
     local filter, sort = panel.filter, panel.sort
     local text = strtrim(panel.searchText or ""):lower()
     local list = {}
-    for _, item in ipairs(Fleas.Standings()) do
+    for _, item in ipairs(Coins.Standings()) do
         local member = ns.Members()[item.main]
         item.rank = member and member.ri or 99
         item.rankName = member and member.rk or (item.gone and "Left the guild" or "")
         local keep = true
-        if filter.hideZero and item.points == 0 then
+        if filter.hideZero and item.coins == 0 then
             keep = false
         elseif filter.rank ~= -1 and item.rank ~= filter.rank then
             keep = false
@@ -64,7 +64,7 @@ local function Standings(panel)
         elseif sort.key == "rank" then
             return item.rank
         end
-        return item.points
+        return item.coins
     end
     table.sort(list, function(a, b)
         local va, vb = Value(a), Value(b)
@@ -82,7 +82,8 @@ end
 local function RankOptions()
     local ranks, seen = {}, {}
     for _, member in pairs(ns.Members()) do
-        if member.ri and not seen[member.ri] and ns.RankCanInvite(member.ri) then
+        -- alt ranks have no row of their own: their coins count for their mains
+        if member.ri and not seen[member.ri] and ns.RankCanInvite(member.ri) and not ns.RankNameIsAlt(member.rk) then
             seen[member.ri] = true
             ranks[#ranks + 1] = { member.ri, member.rk or ("Rank " .. member.ri) }
         end
@@ -96,14 +97,14 @@ end
 
 local function EntryTooltip(row)
     local entry = row.item
-    local ledger = Fleas.Build()
+    local ledger = Coins.Build()
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(Fleas.Describe(entry), 1, 1, 1, true)
-    local author = Fleas.AuthorOf(entry)
+    GameTooltip:AddLine(Coins.Describe(entry), 1, 1, 1, true)
+    local author = Coins.AuthorOf(entry)
     GameTooltip:AddLine(("%s%s"):format(ns.When(entry.t), author and (" · by " .. ns.NameOf(author)) or ""), 0.63, 0.65, 0.6)
     local undo = ledger.voided[entry.id]
     if undo then
-        local by = Fleas.AuthorOf(undo)
+        local by = Coins.AuthorOf(undo)
         GameTooltip:AddLine(("Undone %s%s"):format(ns.When(undo.t), by and (" by " .. ns.NameOf(by)) or ""), 0.88, 0.44, 0.37)
         GameTooltip:AddLine("Reason: " .. (undo.r or "none given"), 0.88, 0.44, 0.37, true)
     end
@@ -111,11 +112,11 @@ local function EntryTooltip(row)
 end
 
 local function Build(panel)
-    Fleas = ns.Fleas
-    panel.sort = { key = "points", desc = true }
+    Coins = ns.Coins
+    panel.sort = { key = "coins", desc = true }
     panel.filter = { hideZero = false, rank = -1 }
 
-    local header = UI.Header(panel, "Flea Points")
+    local header = UI.Header(panel, "Monkey Coins")
     header:SetPoint("TOPLEFT", 4, -4)
     panel.adjust = UI.Button(panel, "Add / remove", 110, function()
         AdjustDialog(panel.selected)
@@ -150,7 +151,7 @@ local function Build(panel)
         if panel.sort.key == key then
             panel.sort.desc = not panel.sort.desc
         else
-            panel.sort.key, panel.sort.desc = key, key == "points"
+            panel.sort.key, panel.sort.desc = key, key == "coins"
         end
         panel.columns:Refresh()
         UI.Refresh()
@@ -176,7 +177,7 @@ local function Build(panel)
         c[1]:SetText(index)
         c[2]:SetText(item.gone and ns.Paint("dim", ns.NameOf(item.main)) or ns.ColoredName(item.main))
         c[3]:SetText(item.rankName)
-        c[4]:SetText(item.points)
+        c[4]:SetText(item.coins)
         UI.Shade(row, panel.selected == item.main)
     end)
     panel.list:SetPoint("TOPLEFT", 0, -78)
@@ -210,16 +211,16 @@ local function Build(panel)
         row:SetScript("OnEnter", EntryTooltip)
         row:SetScript("OnLeave", GameTooltip_Hide)
     end, function(row, entry)
-        local ledger = Fleas.Build()
+        local ledger = Coins.Build()
         local undo = ledger.voided[entry.id]
-        local isUndo = entry.k == Fleas.KIND.reversal
+        local isUndo = entry.k == Coins.KIND.reversal
         local amount = isUndo and "" or ((entry.a > 0 and "+" or "") .. entry.a)
         row.amount:SetText(undo and ns.Paint("dim", amount) or amount)
-        row.text:SetText(undo and ns.Paint("dim", Fleas.Describe(entry)) or (isUndo and ns.Paint("red", Fleas.Describe(entry)) or Fleas.Describe(entry)))
-        local author = Fleas.AuthorOf(entry)
+        row.text:SetText(undo and ns.Paint("dim", Coins.Describe(entry)) or (isUndo and ns.Paint("red", Coins.Describe(entry)) or Coins.Describe(entry)))
+        local author = Coins.AuthorOf(entry)
         local meta = ("%s%s"):format(ns.When(entry.t), author and (" · by " .. ns.NameOf(author)) or "")
         if undo then
-            local by = Fleas.AuthorOf(undo)
+            local by = Coins.AuthorOf(undo)
             meta = meta .. ns.Paint("red", (" · undone%s: %s"):format(by and (" by " .. ns.NameOf(by)) or "", undo.r or "no reason"))
         end
         row.meta:SetText(meta)
@@ -230,7 +231,7 @@ local function Build(panel)
     end)
     d.history:SetPoint("TOPLEFT", 8, -40)
     d.history:SetPoint("BOTTOMRIGHT", -8, 92)
-    d.history.emptyMessage = "No Flea Points yet."
+    d.history.emptyMessage = "No Monkey Coins yet."
     local line = UI.Line(d)
     line:SetPoint("BOTTOMLEFT", 8, 84)
     line:SetPoint("BOTTOMRIGHT", -8, 84)
@@ -245,17 +246,17 @@ local function Refresh(panel)
     panel.rankFilter:SetOptions(RankOptions())
     panel.list:SetItems(Standings(panel), true)
     panel.adjust:SetShown(ns.IsOfficer())
-    local unlinked = ns.IsOfficer() and Fleas.UnlinkedAlts() or {}
-    panel.unlinked:SetText(#unlinked > 0 and ("%d in the Alt rank not linked to a main: link them in the Roster"):format(#unlinked) or "")
+    local unlinked = ns.IsOfficer() and Coins.UnlinkedAlts() or {}
+    panel.unlinked:SetText(#unlinked > 0 and ("%d in an alt rank not linked to a main: link them in the Roster"):format(#unlinked) or "")
     if not panel.selected then
         panel.selected = ns.MainOf(ns.MyGUID())
     end
     local main = panel.selected
     local d = panel.detail
-    local ledger = Fleas.Build()
+    local ledger = Coins.Build()
     d.title:SetText(main and ns.ColoredName(main) or "")
-    d.balance:SetText(main and (ledger.balances[main] or 0) .. " FP" or "")
+    d.balance:SetText(main and ns.CoinsText(ledger.balances[main] or 0) or "")
     d.history:SetItems(main and ledger.history[main] or {}, true)
 end
 
-UI.RegisterTab("fleas", "Flea Points", Build, Refresh)
+UI.RegisterTab("coins", "Monkey Coins", Build, Refresh)

@@ -128,7 +128,7 @@ function Update.Show()
 end
 
 -- LibGuildSync prints its own line when it hears a newer version (one for
--- each of SDM's two channels): ours takes their place, with the link.
+-- each of SDM's channels): ours takes their place, with the link.
 local function Quiet(namespace)
     local texts = Lib.TextsFor and Lib.TextsFor(namespace)
     local theirs = texts and texts["a newer version of %s (%s) is in use in your guild."]
@@ -149,6 +149,7 @@ local function Quiet(namespace)
 end
 Quiet(ns)
 Quiet(ns.F)
+Quiet(ns.P)
 
 ns.On("DataChanged", Forget)
 ns.On("RosterUpdated", Forget)

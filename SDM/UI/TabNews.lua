@@ -1,6 +1,7 @@
 -- UI/TabNews.lua: the guild news feed. Members' names in it (who the news is
 -- about, and who invited a new member) are links: a click opens their Roster
--- profile. An officer's post opens to read on a click anywhere on its row.
+-- profile. An officer's post opens to read on a click anywhere on its row,
+-- and a poll opens in the Polls tab.
 local _, ns = ...
 local UI = ns.UI
 
@@ -22,6 +23,15 @@ local function ShowItem(row)
         end
         GameTooltip:AddLine("Click to read it.", 0.72, 0.91, 0.36)
         GameTooltip:Show()
+    elseif item and item.kind == "poll" then
+        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+        GameTooltip:SetText(item.s or "A poll", 1, 1, 1, 1, true)
+        if item.waiting then
+            GameTooltip:AddLine("Click to vote.", 0.72, 0.91, 0.36)
+        else
+            GameTooltip:AddLine(item.open and "You voted. Click to see how it stands." or "Closed. Click to see how it went.", 0.86, 0.86, 0.82)
+        end
+        GameTooltip:Show()
     end
 end
 
@@ -30,7 +40,7 @@ local function Build(panel)
     header:SetPoint("TOPLEFT", 4, -2)
     local hint = UI.Text(panel, "GameFontHighlightSmall", "grey")
     hint:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-    hint:SetText("Officer posts, levels, deaths, epics, first clears, professions, new members. Click a name or a post to open it.")
+    hint:SetText("Officer posts, polls, levels, deaths, epics, first clears, professions, new members. Click a name, a post or a poll to open it.")
     local options = UI.Button(panel, "News options", 120, function()
         UI.Show("options")
     end)
@@ -56,11 +66,15 @@ local function Build(panel)
                 UI.ShowMember(guid)
             elseif ns.News.LinkedPost(link) then
                 UI.ShowPost(ns.News.LinkedPost(link))
+            elseif ns.Polls.Linked(link) then
+                UI.ShowPoll(ns.Polls.Linked(link))
             end
         end)
         row:SetScript("OnClick", function(self)
             if self.item and self.item.kind == "post" then
                 UI.ShowPost(self.item.key)
+            elseif self.item and self.item.kind == "poll" then
+                UI.ShowPoll(self.item.key)
             end
         end)
         row:SetScript("OnHyperlinkEnter", function(self, link)

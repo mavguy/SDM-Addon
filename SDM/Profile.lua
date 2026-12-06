@@ -215,13 +215,13 @@ end
 
 local function Relink(record, kind)
     ns.ForgetLinks()
-    if ns.Fleas then
-        ns.Fleas.Invalidate()
+    if ns.Coins then
+        ns.Coins.Invalidate()
     end
     ns.Touch(record, kind)
 end
 
-local ALT_RANK = "%s is in the Alt rank, so it can't be a main."
+local ALT_RANK = "%s is in an alt rank, so it can't be a main."
 
 -- Sets this character as a main (or picks its main: mainGUID; "": no choice).
 function Profile.SetMain(mainGUID)
@@ -235,7 +235,7 @@ function Profile.SetMain(mainGUID)
             return false, "Nobody in the guild by that name."
         end
         if ns.IsAltRank(mainGUID) then
-            return false, mainGUID == me and "This character is in the Alt rank, so it can't be a main. Pick its main instead."
+            return false, mainGUID == me and "This character is in an alt rank, so it can't be a main. Pick its main instead."
                 or ALT_RANK:format(ns.NameOf(mainGUID))
         end
     end
@@ -257,7 +257,7 @@ function Profile.LinkAlt(altGUID)
         return false, "Nobody in the guild by that name."
     end
     if ns.IsAltRank(me) then
-        return false, "This character is in the Alt rank, so it can't be a main. Pick its main instead."
+        return false, "This character is in an alt rank, so it can't be a main. Pick its main instead."
     end
     if ns.MainOf(me) == altGUID then
         return false, ("%s is your main. Link from there instead."):format(ns.NameOf(altGUID))

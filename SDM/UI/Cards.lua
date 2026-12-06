@@ -1,6 +1,6 @@
--- UI/Cards.lua: the pop-ups: news toasts, the officer board at login, the
--- Run scout after a group, the welcome kit for new members, and the "say
--- welcome" nudge for the inviter.
+-- UI/Cards.lua: the pop-ups: news toasts, the officer board at login, a new
+-- poll, the Run scout after a group, the welcome kit for new members, and
+-- the "say welcome" nudge for the inviter.
 local _, ns = ...
 local UI = ns.UI
 local C = ns.COLORS
@@ -159,6 +159,54 @@ function UI.ShowPost(key)
     end
     UI.ShowBoardCard({ item }, true)
     return true
+end
+
+-- A new poll (or several): the question, and a button to go and vote ----------------------------------
+
+local pollCard
+
+-- views: polls from Polls.Unseen().
+function UI.ShowPollCard(views)
+    if not pollCard then
+        pollCard = Card("SDMPollCard", 420, 210)
+        pollCard.text = UI.Text(pollCard, "GameFontHighlight")
+        pollCard.text:SetPoint("TOPLEFT", 16, -64)
+        pollCard.text:SetPoint("RIGHT", -16, 0)
+        pollCard.text:SetSpacing(3)
+        pollCard.text:SetWordWrap(true)
+        pollCard.vote = UI.Button(pollCard, "Vote", 110)
+        pollCard.vote:SetPoint("BOTTOMRIGHT", -12, 12)
+        pollCard.later = UI.Button(pollCard, "Later", 90)
+        pollCard.later:SetPoint("RIGHT", pollCard.vote, "LEFT", -8, 0)
+    end
+    local now = LibGuildSync.Now()
+    local lines = {}
+    for i, view in ipairs(views) do
+        if i > 3 then
+            lines[#lines + 1] = ns.Paint("grey", ("and %d more in the Polls tab"):format(#views - 3))
+            break
+        end
+        lines[#lines + 1] = ns.Paint("white", view.q)
+        lines[#lines + 1] = ns.Paint("grey", ("%s · closes in %s"):format(ns.NameOf(view.author), ns.Polls.Span(view.closeAt - now)))
+    end
+    pollCard.title:SetText(#views == 1 and "A new poll" or ("%d new polls"):format(#views))
+    pollCard.subtitle:SetText("The officers are asking. One vote each.")
+    pollCard.text:SetText(table.concat(lines, "\n"))
+    -- as tall as its questions: a long one wraps to three lines
+    pollCard:SetHeight(math.max(150, 64 + (pollCard.text:GetStringHeight() or 0) + 56))
+    pollCard.views = views
+    -- told once: the Polls tab keeps count of what still waits for a vote
+    local function Dismiss()
+        ns.Polls.MarkSeen(views)
+        pollCard:Hide()
+    end
+    pollCard.later:SetScript("OnClick", Dismiss)
+    pollCard.close:SetScript("OnClick", Dismiss)
+    pollCard.vote:SetScript("OnClick", function()
+        Dismiss()
+        UI.ShowPoll(views[1].key)
+    end)
+    pollCard:Show()
 end
 
 -- Run scout ----------------------------------------------------------------------------------------------

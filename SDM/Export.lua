@@ -113,7 +113,7 @@ function Export.Build()
         board = Array(),
         recruits = Array(),
         recruiters = Array(),
-        fleaPoints = { standings = Array(), entries = Array() },
+        monkeyCoins = { standings = Array(), entries = Array() },
     }
 
     local names = data.recipeNames
@@ -181,26 +181,26 @@ function Export.Build()
     for _, join in pairs(ns.Recruit.Joins()) do
         table.insert(data.recruits, {
             name = join.n, guid = join.g, joined = join.j, inviter = join.inv, inviterGUID = join.ig, where = join.w,
-            stillHere = join.g ~= nil and members[join.g] ~= nil, awarded = join.g ~= nil and ns.Fleas.HasRecruitAward(join.g),
+            stillHere = join.g ~= nil and members[join.g] ~= nil, awarded = join.g ~= nil and ns.Coins.HasRecruitAward(join.g),
         })
     end
     for _, stat in ipairs(ns.Recruit.Stats()) do
         table.insert(data.recruiters, { main = stat.main, name = ns.NameOf(stat.main), invited = stat.invited, joined = stat.joined, stayed7 = stat.stayed7, stayed30 = stat.stayed30, thisMonth = stat.month, places = stat.places })
     end
 
-    local ledger = ns.Fleas.Build()
-    for _, standing in ipairs(ns.Fleas.Standings()) do
-        table.insert(data.fleaPoints.standings, { main = standing.main, name = ns.NameOf(standing.main), points = standing.points })
+    local ledger = ns.Coins.Build()
+    for _, standing in ipairs(ns.Coins.Standings()) do
+        table.insert(data.monkeyCoins.standings, { main = standing.main, name = ns.NameOf(standing.main), coins = standing.coins })
     end
     for id, entry in pairs(ledger.entries) do
         if ledger.valid[id] then
-            table.insert(data.fleaPoints.entries, {
+            table.insert(data.monkeyCoins.entries, {
                 id = id, kind = ({ "recruit", "adjust", "boss", "spend", "reversal" })[entry.k], member = ns.MainOf(entry.m), amount = entry.a,
-                t = entry.t, author = entry.au, reason = Plain(ns.Fleas.Describe(entry)), voided = ledger.voided[id] ~= nil,
+                t = entry.t, author = entry.au, reason = Plain(ns.Coins.Describe(entry)), voided = ledger.voided[id] ~= nil,
             })
         end
     end
-    table.sort(data.fleaPoints.entries, function(a, b)
+    table.sort(data.monkeyCoins.entries, function(a, b)
         return a.t > b.t
     end)
     return data

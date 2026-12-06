@@ -1,7 +1,7 @@
 -- UI/TabRoster.lua: the roster (sortable, filterable) with mains and alts,
 -- guild rank and Age (days in the guild), and each member's profile: talent
 -- points per tree and spec, gear, professions, their guild note (Notes) and
--- Flea Points.
+-- Monkey Coins.
 local _, ns = ...
 local UI = ns.UI
 local Lib = LibGuildSync
@@ -469,7 +469,7 @@ local function ShowProfile(panel, guid)
         lines[#lines + 1] = "Alts: " .. table.concat(names, ", ")
     end
     if ns.IsMain(main) and ns.IsMemberPlus(main) then
-        lines[#lines + 1] = ns.Paint("acid", ("%d Flea Points"):format(ns.Fleas.Balance(main)))
+        lines[#lines + 1] = ns.Paint("acid", ns.MonkeyCoinsText(ns.Coins.Balance(main)))
     end
     p.mainLine:SetText(table.concat(lines, "\n"))
 

@@ -1,5 +1,5 @@
--- UI/TabMonkeys.lua: the Fresh Monkey Board (recruits of the last two weeks)
--- and recruiter stats.
+-- UI/TabMonkeys.lua: the Fresh Monkey Board (the Initiates who joined in the
+-- last two weeks; alts are never on it) and recruiter stats.
 local _, ns = ...
 local UI = ns.UI
 
@@ -39,7 +39,7 @@ local function Build(panel)
     header:SetPoint("TOPLEFT", 4, -2)
     local hint = UI.Text(panel, "GameFontHighlightSmall", "grey")
     hint:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-    hint:SetText(("New members of the last two weeks. Their inviter earns %d Flea Points when they stay a week."):format(ns.Fleas.RECRUIT_POINTS))
+    hint:SetText(("Initiates who joined in the last two weeks. Their inviter earns %s when they stay a week."):format(ns.MonkeyCoinsText(ns.Coins.RECRUIT_COINS)))
     panel.scout = UI.Button(panel, "Last group", 100, function()
         ns.Recruit.ShowLastRun()
     end)
@@ -54,10 +54,10 @@ local function Build(panel)
         row.info:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
         row.info:SetWidth(380)
         row.info:SetWordWrap(false)
-        row.fp = UI.Text(row, "GameFontHighlightSmall", "green", "RIGHT")
-        row.fp:SetPoint("RIGHT", -6, 0)
-        row.fp:SetWidth(230)
-        row.fp:SetWordWrap(false)
+        row.coins = UI.Text(row, "GameFontHighlightSmall", "green", "RIGHT")
+        row.coins:SetPoint("RIGHT", -6, 0)
+        row.coins:SetWidth(230)
+        row.coins:SetWordWrap(false)
         row:SetScript("OnClick", function(self)
             if UI.ShowMember then
                 UI.ShowMember(self.item.guid)
@@ -71,20 +71,17 @@ local function Build(panel)
         local seen = item.online and ns.Paint("green", "online") or (item.lo and ("seen " .. ns.SeenText(false, item.lo, true)) or "offline")
         row.info:SetText(("%s%s · day %d · %s"):format(by, met, item.days + 1, seen))
         if item.awarded then
-            row.fp:SetText(READY .. " FP awarded")
-        elseif item.alt then
-            -- alts are welcome on the board, but earn their inviter nothing
-            row.fp:SetText(ns.Paint("grey", item.altOf and ("alt of %s · no FP"):format(ns.NameOf(item.altOf)) or "alt · no FP"))
+            row.coins:SetText(READY .. " coins awarded")
         elseif not item.ig then
-            row.fp:SetText(ns.Paint("grey", "no FP (inviter unknown)"))
+            row.coins:SetText(ns.Paint("grey", "no coins (inviter unknown)"))
         else
-            row.fp:SetText(item.daysLeft > 0 and ("FP in %d day%s"):format(item.daysLeft, item.daysLeft == 1 and "" or "s") or "FP due")
+            row.coins:SetText(item.daysLeft > 0 and ("coins in %d day%s"):format(item.daysLeft, item.daysLeft == 1 and "" or "s") or "coins due")
         end
     end)
     panel.fresh:SetPoint("TOPLEFT", 0, -40)
     panel.fresh:SetPoint("RIGHT", 0, 0)
     panel.fresh:SetHeight(200)
-    panel.fresh.emptyMessage = "No new members in the last two weeks. Go invite someone great from your next pug!"
+    panel.fresh.emptyMessage = "No new Initiates in the last two weeks. Go invite someone great from your next pug!"
 
     local statsHeader = UI.Header(panel, "Recruiter stats")
     statsHeader:SetPoint("TOPLEFT", panel.fresh, "BOTTOMLEFT", 4, -10)

@@ -1,6 +1,6 @@
 -- UI/RosterColumns.lua: SDM's columns in the game's own guild roster (the
 -- Guild & Communities window's Roster tab, expanded view): SDM installed
--- (a tick or a cross), spec, Age (days in the guild) and Flea Points.
+-- (a tick or a cross), spec, Age (days in the guild) and Monkey Coins.
 --
 -- Adapted from Guild Professions & Recipes' RosterColumn.lua by Nedyar (MIT):
 -- Blizzard keeps its column layout in local tables, so the columns are added
@@ -21,7 +21,7 @@ local COLUMNS = {
     { key = "sdm", label = "SDM", width = 26, justify = "CENTER" },
     { key = "spec", label = "Spec", width = 80, justify = "LEFT" },
     { key = "age", label = "Age", width = 32, justify = "RIGHT" },
-    { key = "fp", label = "FP", width = 28, justify = "RIGHT" },
+    { key = "coins", label = "Coins", width = 36, justify = "RIGHT" },
 }
 local GAP = 4
 local WIDTH = 0
@@ -59,12 +59,12 @@ function RosterColumns.Values(guid)
     local member = ns.Members()[guid]
     local age = ns.Recruit.AgeDays(guid)
     local main = ns.MainOf(guid)
-    local fp = ns.IsMain(main) and ns.IsMemberPlus(main) and ns.Fleas.Balance(main) or nil
+    local coins = ns.IsMain(main) and ns.IsMemberPlus(main) and ns.Coins.Balance(main) or nil
     return {
         hasAddon and UI.READY or UI.MISSING,
         hasAddon and (ns.Profile.SpecName(record, member and member.c) or "") or "",
         age and (age .. "d") or "",
-        fp and tostring(fp) or "",
+        coins and tostring(coins) or "",
     }
 end
 
@@ -138,7 +138,7 @@ local function UpdateHeader(list)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:SetText("Sonic Death Monkey", 1, 1, 1)
             GameTooltip:AddLine("SDM: the addon installed (" .. UI.READY .. ") or missing (" .. UI.MISSING .. ")", nil, nil, nil, true)
-            GameTooltip:AddLine("Spec, Age (days in the guild) and Flea Points, from SDM.", nil, nil, nil, true)
+            GameTooltip:AddLine("Spec, Age (days in the guild) and Monkey Coins, from SDM.", nil, nil, nil, true)
             GameTooltip:Show()
         end)
         header:SetScript("OnLeave", GameTooltip_Hide)
@@ -193,7 +193,7 @@ local function Setup()
     UpdateHeader(memberList)
 end
 
-for _, event in ipairs({ "DataChanged", "RosterUpdated", "FleasChanged", "RecruitsChanged" }) do
+for _, event in ipairs({ "DataChanged", "RosterUpdated", "CoinsChanged", "RecruitsChanged" }) do
     ns.On(event, function()
         ns.Debounce("RosterColumnsRefresh", 0.5, RefreshVisible)
     end)

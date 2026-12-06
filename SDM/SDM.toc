@@ -1,10 +1,10 @@
 ## Interface: 16001
 ## Title: |cffd4a24cSDM|r - Sonic Death Monkey
-## Notes: The Sonic Death Monkey guild addon: roster and profiles, news, officer board, Events, crafters, Fresh Monkeys, Flea Points and guildmates on the map.
+## Notes: The Sonic Death Monkey guild addon: roster and profiles, news, officer board, Events, polls, crafters, Fresh Monkeys, Monkey Coins and guildmates on the map.
 ## Author: Sonic Death Monkey (sdmguild.com)
-## Version: 0.5.5
+## Version: 0.5.6
 ## Dependencies: LibGuildSync
-## SavedVariables: SDMDB, SDMFleasDB, SDMSettings, SDMState, SDMExport
+## SavedVariables: SDMDB, SDMFleasDB, SDMPollsDB, SDMSettings, SDMState, SDMExport
 ## IconTexture: Interface\AddOns\SDM\Media\Tabard64
 ## X-Website: https://www.sdmguild.com
 ## X-License: MIT
@@ -17,12 +17,13 @@ Libs\HereBeDragons\HereBeDragons-Pins-2.0.lua
 Core.lua
 Blocked.lua
 Record.lua
-Fleas.lua
+Coins.lua
 Profile.lua
 Crafters.lua
 Dungeons.lua
 News.lua
 Board.lua
+Polls.lua
 Events.lua
 Calendar.lua
 Recruit.lua
@@ -41,9 +42,10 @@ UI\TabNews.lua
 UI\TabBoard.lua
 UI\TabRoster.lua
 UI\TabEvents.lua
+UI\TabPolls.lua
 UI\TabCrafters.lua
 UI\TabMonkeys.lua
-UI\TabFleas.lua
+UI\TabCoins.lua
 UI\TabOptions.lua
 UI\Minimap.lua
 UI\GuildWindow.lua

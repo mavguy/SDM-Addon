@@ -338,38 +338,17 @@ end
 
 -- Initiates, for officers to review for promotion -------------------------------------------
 
--- Is this member in the Initiate rank? A rank named "Initiate", else (when
--- the guild has no rank by that name) the lowest rank, which can't invite.
-local function InitiateRankName()
-    for _, member in pairs(ns.Members()) do
-        if type(member.rk) == "string" and member.rk:lower():find("initiate", 1, true) then
-            return true
-        end
-    end
-    return false
-end
-
-function Board.IsInitiate(guid, named)
-    local member = guid and ns.Members()[guid]
-    if not member then
-        return false
-    end
-    if named == nil then
-        named = InitiateRankName()
-    end
-    if named then
-        return type(member.rk) == "string" and member.rk:lower():find("initiate", 1, true) ~= nil
-    end
-    return not ns.IsMemberPlus(guid) and not ns.IsAltRank(guid)
+-- Is this member in the Initiate rank? (ns.IsInitiate, in Core.lua)
+function Board.IsInitiate(guid)
+    return ns.IsInitiate(guid)
 end
 
 -- Everyone in the Initiate rank: { { guid, name, level, age (days, nil:
 -- unknown), joined, inviter, online, lo, alt } }, longest in the guild first.
 function Board.Initiates()
-    local named = InitiateRankName()
     local list = {}
     for guid, member in pairs(ns.Members()) do
-        if Board.IsInitiate(guid, named) then
+        if ns.IsInitiate(guid) then
             local joined = ns.Recruit.JoinedAt(guid)
             local inviter
             for _, join in pairs(ns.Recruit.Joins()) do

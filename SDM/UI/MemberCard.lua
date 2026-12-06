@@ -1,6 +1,6 @@
 -- UI/MemberCard.lua: SDM's profile docked beside the game's own member card
 -- (the card that opens when a member is clicked in the guild roster): talents
--- and spec, gear on a character sheet, Notes, Age and Flea Points.
+-- and spec, gear on a character sheet, Notes, Age and Monkey Coins.
 --
 -- The panel is SDM's own frame, a child of the card so it shows and hides with
 -- it; the card is only read, after its own DisplayMember (hooksecurefunc).
@@ -25,8 +25,8 @@ local function Build()
     tabard:SetPoint("TOPLEFT", 8, -6)
     local title = UI.Eyebrow(panel, "SDM profile")
     title:SetPoint("LEFT", tabard, "RIGHT", 6, 0)
-    panel.fp = UI.Text(panel, "GameFontNormal", "acid", "RIGHT")
-    panel.fp:SetPoint("TOPRIGHT", -8, -10)
+    panel.coins = UI.Text(panel, "GameFontNormal", "acid", "RIGHT")
+    panel.coins:SetPoint("TOPRIGHT", -8, -10)
     panel.spec = UI.Text(panel, "GameFontHighlight", "white")
     panel.spec:SetPoint("TOPLEFT", 10, -34)
     panel.spec:SetWidth(WIDTH - 20)
@@ -82,7 +82,7 @@ function MemberCard.Show(memberInfo)
     Place()
     local record = ns.Records()[guid]
     local main = ns.MainOf(guid)
-    panel.fp:SetText(ns.IsMain(main) and ns.IsMemberPlus(main) and (ns.Fleas.Balance(main) .. " FP") or "")
+    panel.coins:SetText(ns.IsMain(main) and ns.IsMemberPlus(main) and ns.CoinsText(ns.Coins.Balance(main)) or "")
     if record and record.tp then
         panel.spec:SetText(ns.Profile.SpecName(record, member.c) or "No points spent")
         panel.trees:SetText(("%s  (%s)"):format(ns.Profile.TalentText(record), table.concat(record.tn or {}, " / ")))

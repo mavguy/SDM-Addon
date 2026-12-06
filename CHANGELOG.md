@@ -3,6 +3,22 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 0.5.6 (2026-12-06)
+
+**New**
+- **Polls.** A new Polls tab. Officers post a poll: a question, two to six answers, how long it stays open (a day to two weeks), one answer each or as many as you like, and names shown or totals only. Click an answer to vote; click it again to take your vote back, or another to change it, until the poll closes. One vote each: a main and its alts count once. A new poll reaches you as a pop-up card or a chat line (Options > News > Polls), shows in Guild News, and the tab counts the polls still waiting for your vote.
+- **Votes from members without SDM.** A poll's author can say it in guild chat with one click. Anyone can then whisper them `!vote 2` and it counts, while the author is online. Officers can say how a poll stands, or how it ended, in guild chat too.
+- **Officer (Alt) is an officer rank and an alt rank.** Characters in it can do in SDM what officers can, and they count as alts: they can't be a main, they share their main's coins, and they pick their main like any alt.
+
+**Changed**
+- **Flea Points are now Monkey Coins.** The tab, the window, the guild roster column ("Coins") and every message use the new name. Balances and history are unchanged. `/sdm coins` opens the tab; `/sdm fleas` still works.
+- **Fresh Monkeys are Initiates only.** The Fresh Monkey Board lists the Initiates who joined in the last two weeks. Alts are never on it (a character in an alt rank, or one linked to a main), and neither is anyone already promoted. "Fresh Monkey!" on the map follows the same rule.
+- A rank with the word "alt" in its name is an alt rank (Alt, Officer (Alt)). A rank with "officer" in its name is an officer rank, as well as the ranks that can read officer chat.
+
+**Good to know**
+- Polls need SDM 0.5.6. Members on an older version don't see them and can't vote in the addon (a whispered `!vote` still works for them).
+- What an Officer (Alt) character does as an officer counts for members on 0.5.6. Older versions count it only if that rank can read officer chat.
+
 ## 0.5.5 (2026-12-04)
 
 **New**

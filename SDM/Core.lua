@@ -3,8 +3,8 @@
 --
 -- Data model: every member owns one record (Record.lua) that LibGuildSync
 -- keeps the same for everyone. Profiles, news, board posts, Events, sign-ups
--- and the invites a member sent all live in their owner's record. Flea
--- Points travel on a second channel of their own (Fleas.lua), so a ding
+-- and the invites a member sent all live in their owner's record. Monkey
+-- Coins travel on a second channel of their own (Coins.lua), so a ding
 -- never resends the ledger and a ledger change never resends profiles.
 local ADDON_NAME, ns = ...
 ns.ADDON_NAME = ADDON_NAME
@@ -21,16 +21,35 @@ Lib.Attach(ns, {
     savedVariable = "SDMDB",
 })
 
+-- Monkey Coins were called Flea Points until 0.5.6. The prefix and the saved
+-- variable keep that name: older versions talk on that prefix, and every
+-- member's copy of the ledger is saved under that variable.
 local F = { ADDON_NAME = ADDON_NAME }
 ns.F = F
 Lib.Attach(F, {
-    title = "SDM Flea Points",
-    tag = "SDMFP",
+    title = "SDM Monkey Coins",
+    tag = "SDMCoins",
     prefix = "SDMFleas",
     trialPrefix = "SDMFleasDev",
     trial = false,
     protocol = "1",
     savedVariable = "SDMFleasDB",
+})
+
+-- Polls travel on a third channel (Polls.lua), new in 0.5.6. Members on an
+-- older SDM don't listen on it, so they neither keep nor pass on poll data
+-- (a record section they didn't know would be dropped on its way through
+-- them), and a vote never resends a profile.
+local P = { ADDON_NAME = ADDON_NAME }
+ns.P = P
+Lib.Attach(P, {
+    title = "SDM Polls",
+    tag = "SDMPolls",
+    prefix = "SDMPolls",
+    trialPrefix = "SDMPollsDev",
+    trial = false,
+    protocol = "1",
+    savedVariable = "SDMPollsDB",
 })
 
 ns.WEBSITE = "https://www.sdmguild.com"
@@ -245,6 +264,16 @@ function ns.InGuildText(days)
     return ("In SDM %d day%s"):format(days, days == 1 and "" or "s")
 end
 
+-- An amount of Monkey Coins in running text: "1 coin", "5 coins", "-3 coins".
+function ns.CoinsText(amount)
+    return ("%d coin%s"):format(amount, math.abs(amount) == 1 and "" or "s")
+end
+
+-- The same by its full name: "1 Monkey Coin", "5 Monkey Coins".
+function ns.MonkeyCoinsText(amount)
+    return ("%d Monkey Coin%s"):format(amount, math.abs(amount) == 1 and "" or "s")
+end
+
 -- Days since a member was last online, from the roster's lo (the time they
 -- were last on; nil: unknown).
 function ns.DaysSince(time)
@@ -310,12 +339,12 @@ end)
 
 -- Settings (SDMSettings: this account's choices) and state (SDMState: what
 -- this account has seen; never shared). Both are ready at ADDON_LOADED.
-ns.NEWS_KINDS = { "post", "ding", "death", "epic", "boss", "prof", "join" }
+ns.NEWS_KINDS = { "post", "poll", "ding", "death", "epic", "boss", "prof", "join" }
 local DEFAULTS = {
     news = {
         -- Show me: "popup", "chat", "feed" or "off" (post: officers' posts in
-        -- Guild News, which can't be "off")
-        show = { post = "popup", ding = "chat", death = "chat", epic = "feed", boss = "chat", prof = "feed", join = "chat" },
+        -- Guild News; poll: officers' polls; neither can be "off")
+        show = { post = "popup", poll = "popup", ding = "chat", death = "chat", epic = "feed", boss = "chat", prof = "feed", join = "chat" },
         -- Share mine
         share = { ding = true, death = false, epic = true, boss = true, prof = true },
         sound = true,
@@ -330,6 +359,7 @@ local DEFAULTS = {
     timeMode = "server", -- times shown in "server" time or the player's "local" time
     window = {},
     boardSeen = {},
+    pollSeen = {},    -- [poll key] = the poll's time, once this account was told of it
 }
 local STATE = {
     joins = {},       -- [lower name] = { n, j, inv, g, l0, src }
@@ -345,6 +375,7 @@ local STATE = {
     newestSeen = nil, -- the newest SDM version seen in the guild, while it is newer than this one
     recipeItems = {}, -- [recipe ID] = item it makes (0: none), for item tooltips
     lastRun = nil,    -- the last group's unguilded players, for /sdm scout
+    pollAnnounced = {}, -- [character GUID] = the poll it last announced in guild chat (whispered votes go there)
     blocked = {},     -- actions the game stopped and blamed on SDM, newest first (Blocked.lua)
     refused = nil,    -- { build, invite, note }: what this game build refuses SDM's own calls
 }
@@ -516,16 +547,29 @@ function ns.ForgetLinks()
     mainCache, nameIndex = {}, nil
 end
 
--- A character in a guild rank named for alts ("Alt", "Alts", "Officer Alt").
--- Every other rank can be a main (Guild Master, Officer, Veteran, Member,
--- Initiate, ...); a character in an alt rank never is one.
+-- A guild names its own ranks, so SDM goes by the words in a rank's name.
+-- Whole words only: "Officer (Alt)" has "alt" and "officer" in it; "Exalted"
+-- and "Altoholic" don't have "alt".
+local function RankWord(name, word)
+    return type(name) == "string" and name:lower():find("%f[%a]" .. word .. "s?%f[%A]") ~= nil
+end
+
+-- A rank for alts: "Alt", "Alts", "Officer (Alt)", "Officer Alt".
+function ns.RankNameIsAlt(name)
+    return RankWord(name, "alt")
+end
+
+-- A rank named for officers: "Officer", "Officer (Alt)".
+function ns.RankNameIsOfficer(name)
+    return RankWord(name, "officer")
+end
+
+-- A character in an alt rank. Every other rank can be a main (Guild Master,
+-- Officer, Veteran, Member, Initiate, ...); a character in an alt rank never
+-- is one.
 function ns.IsAltRank(guid)
     local member = guid and ns.Members()[guid]
-    local rank = member and type(member.rk) == "string" and member.rk:lower()
-    if not rank then
-        return false
-    end
-    return rank == "alt" or rank == "alts" or rank:match("^alts?[%s%p]") ~= nil or rank:match("[%s%p]alts?$") ~= nil
+    return member ~= nil and ns.RankNameIsAlt(member.rk)
 end
 
 -- What a character's owner chose for it: its own GUID (it is a main), its
@@ -633,7 +677,7 @@ function ns.AltsOf(main)
     return alts
 end
 
--- A main as Flea Points count them: not linked to another character, and not
+-- A main as Monkey Coins count them: not linked to another character, and not
 -- in an alt rank.
 function ns.IsMain(guid)
     return guid ~= nil and ns.MainOf(guid) == guid and not ns.IsAltRank(guid)
@@ -652,12 +696,15 @@ end
 
 -- Ranks and permissions ---------------------------------------------------------------
 
--- Officer: the Guild Master and every rank the game lets read officer chat.
+-- Officer: the Guild Master, every rank named for officers ("Officer",
+-- "Officer (Alt)") and every rank the game lets read officer chat.
 -- Member+: every rank that can invite to the guild (Initiates cannot).
 -- When the game does not say, the two highest ranks count as officers and
 -- every rank but the lowest as Members+.
 local flagCache = {}
 local officerFloor -- see OfficerFloor
+local rankNames -- [rank index] = its name, or false: see RankName
+local initiateNamed -- see ns.IsInitiate
 
 local function RankFlags(rankIndex)
     local cached = flagCache[rankIndex]
@@ -694,6 +741,27 @@ end
 function ns.ForgetRankFlags()
     wipe(flagCache)
     officerFloor, lowestRank = nil, nil
+    rankNames, initiateNamed = nil, nil
+end
+
+-- What a rank is called: from the roster, or from the game for a rank nobody
+-- is in. Kept until the roster changes.
+local function RankName(rankIndex)
+    if not rankNames then
+        rankNames = {}
+        for _, member in pairs(ns.Members()) do
+            if type(member.ri) == "number" and type(member.rk) == "string" and member.rk ~= "" then
+                rankNames[member.ri] = member.rk
+            end
+        end
+    end
+    local name = rankNames[rankIndex]
+    if name == nil then
+        name = ns.Try(GuildControlGetRankName, rankIndex + 1)
+        name = type(name) == "string" and name ~= "" and name or false
+        rankNames[rankIndex] = name
+    end
+    return name or nil
 end
 
 -- The lowest rank (highest index) that counts as an officer: Officer+ means
@@ -720,6 +788,10 @@ function ns.RankIsOfficer(rankIndex)
         return false
     end
     if rankIndex == 0 then
+        return true
+    end
+    -- a rank called an officer rank is one, wherever it sits: "Officer (Alt)"
+    if ns.RankNameIsOfficer(RankName(rankIndex)) then
         return true
     end
     local flags = RankFlags(rankIndex)
@@ -760,6 +832,29 @@ function ns.IsMemberPlus(guid)
     end
     local member = ns.Members()[guid]
     return member ~= nil and (ns.RankIsOfficer(member.ri) or ns.RankCanInvite(member.ri))
+end
+
+-- In the Initiate rank: a rank with "initiate" in its name, else (a guild
+-- with no rank by that name) the lowest rank, which can't invite.
+function ns.IsInitiate(guid)
+    local member = guid and ns.Members()[guid]
+    if not member then
+        return false
+    end
+    if initiateNamed == nil then
+        initiateNamed = false
+        for index = 0, LowestRank() do
+            local name = RankName(index)
+            if name and name:lower():find("initiate", 1, true) then
+                initiateNamed = true
+                break
+            end
+        end
+    end
+    if initiateNamed then
+        return type(member.rk) == "string" and member.rk:lower():find("initiate", 1, true) ~= nil
+    end
+    return not ns.IsMemberPlus(guid) and not ns.IsAltRank(guid)
 end
 
 function ns.CanInviteNow()

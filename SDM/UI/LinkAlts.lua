@@ -181,7 +181,7 @@ function UI.LinkAlts(mainGUID)
 
     local title = own and "Link alts to this main" or ("Link alts to " .. ns.NameOf(mainGUID))
     UI.Dialog(title, {
-        { key = "alts", label = own and "This character is your main. Its alts share its Flea Points." or "Officer: these links win over everyone else's.", kind = "custom", build = Build, height = 44 + ROWS * 24 + 16 },
+        { key = "alts", label = own and "This character is your main. Its alts share its Monkey Coins." or "Officer: these links win over everyone else's.", kind = "custom", build = Build, height = 44 + ROWS * 24 + 16 },
     }, function()
         return true
     end, { ok = "Done", cancel = false })
@@ -267,7 +267,7 @@ function UI.PickMain(altGUID)
 
     local title = own and "Pick this character's main" or ("Pick the main of " .. ns.NameOf(altGUID))
     UI.Dialog(title, {
-        { key = "main", label = own and "This character is in the Alt rank. It shares its main's Flea Points." or "Officer: this link wins over everyone else's.", kind = "custom", build = Build, height = 78 },
+        { key = "main", label = own and "This character is in an alt rank. It shares its main's Monkey Coins." or "Officer: this link wins over everyone else's.", kind = "custom", build = Build, height = 78 },
     }, function()
         return true
     end, { ok = "Done", cancel = false })

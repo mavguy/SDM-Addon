@@ -76,6 +76,15 @@ function ChatLinks.Open(link)
         end
         return
     end
+    -- a poll (the chat line SDM prints for a new one)
+    local poll = ns.Polls.Linked(link)
+    if poll then
+        if GetTime() - lastOpen >= 0.3 and ns.UI and ns.UI.ShowPoll then
+            lastOpen = GetTime()
+            ns.UI.ShowPoll(poll)
+        end
+        return
+    end
     local tail, id = link:match("^addon:SDM:gig:(%x+):(%d+)")
     if not tail or GetTime() - lastOpen < 0.3 then
         return

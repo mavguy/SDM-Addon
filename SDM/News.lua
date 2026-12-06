@@ -1,9 +1,10 @@
 -- News.lua: the guild news feed. Each member's addon notes their own level
 -- milestones (every 10th level: 10, 20, 30...), deaths, epics, first boss
 -- kills and profession milestones in their record (only the kinds they chose
--- to share); joins come from the guild log and chat; and officers' board
--- posts they chose to show to everyone ("post": see Board.lua, which also
--- pops them up). How each kind shows up is each member's own choice:
+-- to share); joins come from the guild log and chat; officers' board posts
+-- they chose to show to everyone ("post": see Board.lua, which also pops
+-- them up); and officers' polls ("poll": see Polls.lua, which tells members
+-- of new ones). How each kind shows up is each member's own choice:
 --   Show me: "popup" (a card), "chat" (a line in chat), "feed" (only in the
 --            News tab) or "off" (hidden, even in the feed; not for posts);
 --   Share mine: whether their own events of that kind go out at all.
@@ -225,7 +226,8 @@ end)
 
 -- Every item: { who = GUID or nil, name, kind = "ding"..., t, a, s, by = inviter }.
 -- Officers' public posts ({ kind = "post", a = id, s = title, key, post,
--- pinned }) are always in it: pinned ones on top, the rest by time.
+-- pinned }) are always in it: pinned ones on top, the rest by time. So are
+-- their polls ({ kind = "poll", s = question, key, open, waiting }).
 function News.Feed(includeHidden)
     local items = {}
     local show = ns.settings.news.show
@@ -243,6 +245,9 @@ function News.Feed(includeHidden)
                 items[#items + 1] = { who = join.g, name = join.n, kind = "join", t = join.j, by = join.inv, byGuid = join.ig }
             end
         end
+    end
+    for _, view in ipairs(ns.Polls and ns.Polls.All() or {}) do
+        items[#items + 1] = { who = view.author, kind = "poll", t = view.t, s = view.q, key = view.key, open = view.open, waiting = view.open and view.mine == 0 }
     end
     table.sort(items, function(a, b)
         return a.t > b.t
@@ -359,6 +364,10 @@ function News.Text(item, linked)
     elseif item.kind == "post" then
         local title = ns.Paint("gold", item.s ~= nil and item.s ~= "" and item.s or "a post")
         return ("%s posted: %s"):format(who, (linked and item.key) and News.PostLink(item.key, title) or title)
+    elseif item.kind == "poll" then
+        local question = ns.Paint("gold", item.s ~= nil and item.s ~= "" and item.s or "a question")
+        local state = item.open == false and ns.Paint("grey", " (closed)") or ""
+        return ("%s posted a poll: %s%s"):format(who, (linked and item.key) and ns.Polls.Link(item.key, question) or question, state)
     elseif item.kind == "join" then
         local by = ""
         if item.by then
@@ -379,6 +388,7 @@ News.ICONS = {
     prof = "Interface\\Icons\\Trade_BlackSmithing",
     join = ns.MEDIA .. "Tabard64",
     post = "Interface\\Icons\\INV_Misc_Note_01",
+    poll = "Interface\\Icons\\INV_Scroll_03",
 }
 
 -- Announcing other members' events ---------------------------------------------------------------

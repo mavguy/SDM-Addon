@@ -78,19 +78,20 @@ to this page to copy. Officers can list who is behind with Roster > "SDM out of 
 
 | Tab | What it does |
 |---|---|
-| News | Guild news feed: officers' posts for everyone (pinned ones stay on top), level milestones (every 10th level: 10, 20, 30...), deaths, epics, the first time a member clears a dungeon or raid (the kill of its last boss, not every boss on the way), profession milestones and new members. Each member picks how each kind shows up for them (pop-up, chat line, feed only, hidden) and whether their own are shared. By default officers' posts pop up as a card, level milestones are a chat line, epics are feed only, and deaths aren't shared. Officers' posts can be made quiet but not hidden. Click a post to read it. Members' names in the feed, including whoever invited a new member, are links: click one to open their Roster profile. |
+| News | Guild news feed: officers' posts for everyone (pinned ones stay on top), their polls, level milestones (every 10th level: 10, 20, 30...), deaths, epics, the first time a member clears a dungeon or raid (the kill of its last boss, not every boss on the way), profession milestones and new members. Each member picks how each kind shows up for them (pop-up, chat line, feed only, hidden) and whether their own are shared. By default officers' posts pop up as a card, level milestones are a chat line, epics are feed only, and deaths aren't shared. Officers' posts can be made quiet but not hidden. Click a post to read it. Members' names in the feed, including whoever invited a new member, are links: click one to open their Roster profile. |
 | Officer Board | **Officers only**: the last tab, shown to Officer+ ranks. Officers post here, and each post says who sees it: **Officers only** (on this board; new and edited posts pop up for officers) or **Everyone** (the post also goes to Guild News, where every member with SDM sees it in the News tab and gets it as a pop-up card or a chat line, their choice in Options; a member who was offline gets it at their next login). Officers also set the welcome kit's text (the website and Discord links are always SDM's), and review the **Initiates**: each one's level, Age in days, who invited them and when they were last seen, sortable, for promotion. Posts for officers only aren't shown to Members, and no post is sent to the website, though, like all SDM data, they travel in the guild's hidden addon messages. |
-| Roster | Every member with level, spec, guild rank and Age (days in the guild), sortable by column and filterable by name or note, rank, class, SDM installed or not, and online. Mains and alts are linked. Each profile shows talent points in each tree and the spec (Auto, or picked by tree name; druids pick Feral DPS or Feral Tank), professions, Notes and Flea Points, and a Gear view laid out like the character sheet (quality borders, and their 3D model while they're nearby). **Set as main** marks the character you're on as your main; the button then becomes **Link alts**, where you type an alt's name and the guild roster's matches drop down as you type (click one, or press Tab or Enter), like the mail window. A character in the Alt rank can't be a main: there the button reads **Pick main**, to say whose alt it is. Officers can link alts to anyone's main, and set the main of an Alt-rank character from its profile. |
+| Roster | Every member with level, spec, guild rank and Age (days in the guild), sortable by column and filterable by name or note, rank, class, SDM installed or not, and online. Mains and alts are linked. Each profile shows talent points in each tree and the spec (Auto, or picked by tree name; druids pick Feral DPS or Feral Tank), professions, Notes and Monkey Coins, and a Gear view laid out like the character sheet (quality borders, and their 3D model while they're nearby). **Set as main** marks the character you're on as your main; the button then becomes **Link alts**, where you type an alt's name and the guild roster's matches drop down as you type (click one, or press Tab or Enter), like the mail window. A character in the Alt rank can't be a main: there the button reads **Pick main**, to say whose alt it is. Officers can link alts to anyone's main, and set the main of an Alt-rank character from its profile. |
 | Events | Raids, dungeons and guild events with tank, healer and DPS slots, a waitlist that moves up on its own, attendance and reminders. **Sign up** opens a small window: pick your role and Will attend or Maybe (your last role is remembered); after that the button reads **Change sign-up**, which can also remove it. **Edit** is for the event's creator and officers, and holds **Remove event**. A new event goes into the game's calendar by itself (one that missed it goes in the next time its creator saves it), and the creator's edits follow there. Removing an event deletes its calendar copy when your rank may delete guild events; otherwise the game won't allow it, and the copy is retitled "Cancelled: ..." instead (the game cuts calendar titles at 31 characters). Answers there and in SDM stay in step, and members without SDM who answer in the calendar show in the lineup. "Link in chat" posts a clickable event link. |
+| Polls | The officers ask, the guild answers. Each poll has a question, two to six answers and a closing time. Click an answer to vote; click it again to take your vote back, or another to change it, while the poll is open. Bars show how it stands, and hovering an answer shows who picked it (unless the poll is **totals only**). The tab counts the polls still waiting for your vote, and a new poll reaches you as a pop-up card or a chat line, your choice in Options. Officers get **New poll**, **Close now**, **Remove** and two guild chat buttons. See [Polls](#polls). |
 | Crafters | What SDM can make: pick a crafting profession to see its recipes, or search (gathering professions show on profiles only). Each recipe's name is in its item's quality colour, with the level needed to use the item. The quality filter keeps only **Rare**, **Epic** or **Legendary** items, and **Usable** keeps only what the character you're on can use (its level, and the armour and weapons its class can wear and wield). Pick a recipe to see, on the right, what it takes (its materials, each with its tooltip) and who can make it, with their skill, and whisper them with the chat icon. |
-| Fresh Monkeys | The Fresh Monkey Board (recruits of the last two weeks, who invited them and where they met) and recruiter stats with a monthly Top 5. |
-| Flea Points | Standings of mains (sortable, filterable) and each member's history. Officers add or remove points with a reason, and undo entries with a reason; undone entries stay visible. |
+| Fresh Monkeys | The Fresh Monkey Board: the Initiates who joined in the last two weeks, who invited them and where they met. Alts are never on it. Below it, recruiter stats with a monthly Top 5. |
+| Monkey Coins | Standings of mains (sortable, filterable) and each member's history. Officers add or remove coins with a reason, and undo entries with a reason; undone entries stay visible. |
 | Options | Your own choices for news, times (server time or your own), the map, pop-ups and the website export. |
 
 In the game's own guild window:
 - **SDM button** under Blizzard's side tabs: opens the SDM window, like `/sdm`. It shares the tab list Guild Professions & Recipes uses, so their buttons stack instead of overlapping.
-- **Roster columns** in the expanded roster: SDM installed (tick or cross), spec, Age and Flea Points.
-- **SDM profile** docked beside the member card: spec and talents, gear, Notes, Age and Flea Points.
+- **Roster columns** in the expanded roster: SDM installed (tick or cross), spec, Age and Monkey Coins.
+- **SDM profile** docked beside the member card: spec and talents, gear, Notes, Age and Monkey Coins.
 
 Elsewhere in the game:
 - **Item tooltips** show which SDM members can craft the item.
@@ -103,19 +104,29 @@ Also:
 - **Age** comes from the guild event log and guild chat. Officers' addons share the join dates they know, so members who log in later see them too. Anyone whose join SDM never saw shows "-" until an officer sets the date by hand: on the member's Roster profile, click **[set date]** on the "Join date unknown" line (on the Officer Board, clicking an Initiate opens their profile). The profile line stays short ("Online · In SDM 30 days"): hover it for the date and who set it, and any officer can click it to change or clear the date. A date set by hand only fills in an unknown one: it changes Age, never recruit rewards.
 - **Monkey dots**: guildmates on the world map and minimap as class-coloured dots (the same dots OpenMap uses for guild members), drawn with HereBeDragons so they also show on OpenMap and other map addons. Members without SDM show as zone badges. Alt+click the world map to set a rally point.
 
-### Flea Points
+### Polls
 
-Members+ (any rank that can invite) earn Flea Points (FP). Points live on each member's main, and alts share their main's points: anything earned on an alt counts for the main once it's linked. The Flea Points board lists mains only.
+Officers post polls from the Polls tab: a question, two to six answers, how long it stays open (a day to two weeks), whether members pick one answer or as many as they like, and whether everyone sees who voted for what or only the totals.
 
-A character is an alt when an officer links it to a main (this beats everything else), when its main links it (Roster > Link alts), when its public note says "alt of Name", or when it's in a guild rank named Alt. Every other rank (Guild Master, Officer, Veteran, Member, Initiate) can be a main; a character in the Alt rank never is, and stays unlinked until it's given a main. An alt that runs SDM agrees before a main's link counts, so nobody can claim someone else's points: on the same account it agrees by itself, and on another account it's asked once. The Flea Points tab tells officers how many in the Alt rank still need linking. Alts still show on the Fresh Monkey Board, marked "no FP".
-- **5 FP** to the inviter when a recruit is still in SDM after a week. There's no reward for recruiting an alt (yours or anyone's, even if linked later, and anyone in the Alt rank), or someone who left SDM less than 90 days before.
-- **Officers** add or remove points for anything else, with a reason everyone can see, and can undo entries.
-- Points are as trustworthy as the guild: every entry shows who wrote it, and the rules are checked by
+- **One vote each.** A main and its alts count once: vote from any of your characters, and the newest vote is the one that counts. You can change your vote or take it back until the poll closes.
+- **It closes by itself** at its closing time. Any officer can close it early (the results stay) or remove it. A closed poll stays readable for 30 days.
+- **Members without SDM can vote too.** The poll's author clicks **Announce in chat**: SDM says the question and its numbered answers in guild chat, and anyone can whisper the author `!vote 2` (or `!vote 1 3` where several answers are allowed). The whisper counts while the author is online; nothing is whispered back. **Results in chat** says how a poll stands or ended.
+- **Totals only** keeps the names off the screen. It isn't a secret ballot: votes travel between addons like everything else SDM shares.
+- Polls need SDM 0.5.6 or newer. Members on an older version don't see them, and aren't counted in "members have polls".
+
+### Monkey Coins
+
+Members+ (any rank that can invite) earn Monkey Coins (they were called Flea Points before 0.5.6). Coins live on each member's main, and alts share their main's coins: anything earned on an alt counts for the main once it's linked. The Monkey Coins board lists mains only.
+
+A character is an alt when an officer links it to a main (this beats everything else), when its main links it (Roster > Link alts), when its public note says "alt of Name", or when it's in a guild rank for alts (Alt, Officer (Alt)). Every other rank (Guild Master, Officer, Veteran, Member, Initiate) can be a main; a character in an alt rank never is, and stays unlinked until it's given a main. An alt that runs SDM agrees before a main's link counts, so nobody can claim someone else's coins: on the same account it agrees by itself, and on another account it's asked once. The Monkey Coins tab tells officers how many characters in an alt rank still need linking. Alts are never Fresh Monkeys: the Fresh Monkey Board is for Initiates.
+- **5 Monkey Coins** to the inviter when a recruit is still in SDM after a week. There's no reward for recruiting an alt (yours or anyone's, even if linked later, and anyone in an alt rank), or someone who left SDM less than 90 days before.
+- **Officers** add or remove coins for anything else, with a reason everyone can see, and can undo entries.
+- Coins are as trustworthy as the guild: every entry shows who wrote it, and the rules are checked by
   each reader, but someone who edits their own addon files could still try to forge entries. Officers
   can see and undo any entry.
-- **Spending**: Flea Points will be used to spend on future raid content when the raid is specified as a Flea Point raid (bidding). More ways to earn are coming, starting with boss kills in level 50-60 dungeons and raids when the group is at least 70% SDM.
+- **Spending**: Monkey Coins will be used to spend on future raid content when the raid is specified as a Monkey Coin raid (bidding). More ways to earn are coming, starting with boss kills in level 50-60 dungeons and raids when the group is at least 70% SDM.
 
-Officer means the Guild Master, any rank that can read officer chat, and any rank above one that can.
+Officer means the Guild Master, any rank named for officers (Officer, Officer (Alt)), any rank that can read officer chat, and any rank above one that can.
 Members+ means every rank that can invite to the guild; Initiates can't.
 
 ## How it works
@@ -123,8 +134,9 @@ Members+ means every rank that can invite to the guild; Initiates can't.
 The game doesn't share other players' data, so each member's addon shares their own. Each member
 owns one record (profile, news, posts, events, sign-ups, invites), and LibGuildSync keeps everyone's
 copy the same over hidden guild messages. These messages pause during boss fights and PvP matches,
-and a fully synced guild costs one message at login. Flea Points travel on a channel of their own.
-Entries are only ever added, and they only count when their rules check out for the reader.
+and a fully synced guild costs one message at login. Monkey Coins travel on a channel of their own:
+entries are only ever added, and they only count when their rules check out for the reader. Polls
+and votes travel on a third.
 Members without the addon still appear wherever the game's roster allows.
 
 What the addon can't do: read combat data, talk to websites directly, see or interact with files/data on your PC, or show someone's exact position without
@@ -135,8 +147,8 @@ TBD feature that will be 100000% optional, and mainly used by Bezine to sync in-
 
 ## Commands
 
-`/sdm`, `/sdm news | board | roster | events | crafters | monkeys | fleas | options`, `/sdm scout`,
-`/sdm welcome`, `/sdm sync`, `/sdm status`, `/sdm update` (your version and the download link), `/sdm scan` (with a profession window open: read its recipes again and say what was found), `/sdm debug`.
+`/sdm`, `/sdm news | board | roster | events | polls | crafters | monkeys | coins | options`, `/sdm scout`,
+`/sdm welcome`, `/sdm sync`, `/sdm status`, `/sdm update` (your version and the download link), `/sdm scan` (with a profession window open: read its recipes again and say what was found), `/sdm blocked` (what the game stopped and blamed on SDM), `/sdm debug`.
 
 ## License
 
