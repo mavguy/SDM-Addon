@@ -2,6 +2,9 @@
 -- the right the picked poll: its question, its answers as bars to click (a
 -- click votes, a second click takes the vote back), how it stands, and for
 -- officers New poll, Close now, Remove and the two guild chat buttons.
+--
+-- Few words on purpose (Joshua, 0.5.8: no text the member doesn't need). What
+-- a click does is said in an answer's tooltip, not in a line under the poll.
 local _, ns = ...
 local UI = ns.UI
 local C = ns.COLORS
@@ -46,7 +49,7 @@ local function NewPollDialog(panel)
     UI.Dialog("New poll", {
         { key = "question", label = "Question", width = 344, max = Polls.QUESTION_MAX },
         {
-            key = "answers", label = ("Answers (%d to %d; leave the rest empty)"):format(Polls.MIN_OPTIONS, Polls.MAX_OPTIONS),
+            key = "answers", label = ("Answers (%d to %d)"):format(Polls.MIN_OPTIONS, Polls.MAX_OPTIONS),
             kind = "custom", build = BuildAnswers, height = Polls.MAX_OPTIONS * 26,
             get = function()
                 local list = {}
@@ -58,7 +61,7 @@ local function NewPollDialog(panel)
         },
         { key = "multi", label = "Each member picks", kind = "choice", width = 200, default = 0, options = { { 0, "One answer" }, { 1, "As many as they like" } } },
         { key = "days", label = "Open for", kind = "choice", width = 200, default = Polls.DEFAULT_DAYS, options = days },
-        { key = "secret", label = "Who voted for what", kind = "choice", width = 200, default = 0, options = { { 0, "Shown to everyone" }, { 1, "Hidden: totals only" } } },
+        { key = "secret", label = "Who voted for what", kind = "choice", width = 200, default = 0, options = { { 0, "Shown to everyone" }, { 1, "Totals only" } } },
     }, function(values)
         local ok, result = Polls.Create(values.question, values.answers, { multi = values.multi == 1, days = values.days, secret = values.secret == 1 })
         if not ok then
@@ -82,7 +85,7 @@ local function AnswerTooltip(row)
     GameTooltip:SetText(view.options[index], 1, 1, 1, 1, true)
     local voters = view.voters[index] or {}
     if view.secret then
-        GameTooltip:AddLine("Totals only: nobody is shown who voted for what.", 0.63, 0.65, 0.6, true)
+        GameTooltip:AddLine("Totals only.", 0.63, 0.65, 0.6)
     elseif #voters == 0 then
         GameTooltip:AddLine("Nobody yet.", 0.63, 0.65, 0.6)
     else
@@ -158,21 +161,21 @@ local function ShowPoll(panel, view)
     local officer = ns.IsOfficer()
     local mine = view.author == ns.MyGUID()
     d.question:SetText(view.q)
+    -- one line: who asks, and until when; what is special about the poll
+    local meta
     if view.open then
-        d.meta:SetText(("%s · %s · closes in %s (%s)"):format(ns.ColoredName(view.author), ns.When(view.t), Polls.Span(view.closeAt - now), ns.When(view.closeAt)))
+        meta = ("%s · closes in %s"):format(ns.ColoredName(view.author), Polls.Span(view.closeAt - now))
+        if view.multi then
+            meta = meta .. " · pick several"
+        end
     else
-        local by = view.closedBy and (" by " .. ns.NameOf(view.closedBy)) or ""
-        d.meta:SetText(("%s · %s · %s"):format(ns.ColoredName(view.author), ns.When(view.t), ns.Paint("gold", ("closed %s%s"):format(ns.When(view.closeAt), by))))
+        local by = (view.closedBy and view.closedBy ~= view.author) and (" by " .. ns.NameOf(view.closedBy)) or ""
+        meta = ("%s · %s"):format(ns.ColoredName(view.author), ns.Paint("gold", ("closed %s%s"):format(ns.When(view.closeAt), by)))
     end
-    local rule
-    if not view.open then
-        rule = "This poll is closed."
-    elseif view.multi then
-        rule = "Pick as many as you like. Click an answer again to take it back."
-    else
-        rule = "Pick one. Click it again to take your vote back."
+    if view.secret then
+        meta = meta .. " · totals only"
     end
-    d.rule:SetText(rule .. (view.secret and " Totals only: nobody is shown who voted for what." or " Hover an answer to see who picked it."))
+    d.meta:SetText(meta)
 
     local most = 0
     for index in ipairs(view.options) do
@@ -205,14 +208,8 @@ local function ShowPoll(panel, view)
     if view.whispered > 0 then
         parts[#parts + 1] = ("%d by whisper"):format(view.whispered)
     end
-    parts[#parts + 1] = ("%d members have polls (SDM 0.5.6 or newer)"):format(Polls.Reach())
-    local total = table.concat(parts, " · ")
-    if view.mine > 0 then
-        total = total .. "\n" .. ns.Paint("acid", "Your vote: " .. Polls.AnswerText(view, view.mine))
-    elseif view.open then
-        total = total .. "\n" .. ns.Paint("gold", "You haven't voted yet.")
-    end
-    d.total:SetText(total)
+    parts[#parts + 1] = ("%d members have polls"):format(Polls.Reach())
+    d.total:SetText(table.concat(parts, " · "))
 
     d.announce:SetShown(mine and view.open)
     d.results:SetShown(officer and view.total > 0)
@@ -236,7 +233,8 @@ local function Build(panel)
     header:SetPoint("TOPLEFT", 4, -2)
     local hint = UI.Text(panel, "GameFontHighlightSmall", "grey")
     hint:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-    hint:SetText("The officers ask, the guild answers. One vote each: your alts count as you.")
+    hint:SetText("One vote each. Alts count as their main.")
+    panel.hint = hint
     panel.new = UI.Button(panel, "New poll", 100, function()
         NewPollDialog(panel)
     end)
@@ -286,24 +284,19 @@ local function Build(panel)
     d.meta:SetPoint("TOPLEFT", d.question, "BOTTOMLEFT", 0, -6)
     d.meta:SetPoint("RIGHT", -12, 0)
     d.meta:SetWordWrap(true)
-    d.rule = UI.Text(d, "GameFontHighlightSmall", "grey")
-    d.rule:SetPoint("TOPLEFT", d.meta, "BOTTOMLEFT", 0, -4)
-    d.rule:SetPoint("RIGHT", -12, 0)
-    d.rule:SetWordWrap(true)
     d.rows = {}
     for index = 1, Polls.MAX_OPTIONS do
         local row = AnswerRow(d, index, panel)
         if index == 1 then
-            row:SetPoint("TOPLEFT", d.rule, "BOTTOMLEFT", -2, -10)
+            row:SetPoint("TOPLEFT", d.meta, "BOTTOMLEFT", -2, -12)
         else
             row:SetPoint("TOPLEFT", d.rows[index - 1], "BOTTOMLEFT", 0, -ROW_GAP)
         end
         row:SetPoint("RIGHT", d, "RIGHT", -10, 0)
         d.rows[index] = row
     end
-    d.total = UI.Text(d, "GameFontHighlightSmall", "white")
+    d.total = UI.Text(d, "GameFontHighlightSmall", "muted")
     d.total:SetWordWrap(true)
-    d.total:SetSpacing(3)
 
     local function Act(button, width, onClick)
         local made = UI.Button(d, button, width, onClick)
@@ -317,11 +310,10 @@ local function Build(panel)
         if not view then
             return
         end
-        local lines = Polls.ChatLines(view)
-        UI.Confirm(("Say this poll in guild chat? (%d lines)"):format(#lines), function()
+        UI.Confirm("Say this poll in guild chat?", function()
             local ok, err = Polls.Announce(view.key)
             if ok then
-                ns.Print("Said in guild chat. A vote whispered to you counts while you're online.")
+                ns.Print("Said in guild chat. Whispered votes count while you're online.")
             elseif err then
                 ns.Print(err)
             end
@@ -341,7 +333,7 @@ local function Build(panel)
     end)
     d.close = Act("Close now", 84, function()
         local key = panel.selected
-        UI.Confirm("Close this poll now? Its results stay.", function()
+        UI.Confirm("Close this poll now?", function()
             local ok, err = Polls.Close(key)
             if not ok and err then
                 ns.Print(err)
@@ -366,7 +358,7 @@ local function Refresh(panel)
     local officer = ns.IsOfficer()
     local list = Polls.All()
     panel.new:SetShown(officer)
-    panel.list.emptyMessage = officer and "No polls right now. New poll asks the guild something." or "No polls right now. When the officers ask something, it shows up here."
+    panel.list.emptyMessage = "No polls right now."
     if wanted then
         panel.selected, wanted = wanted, nil
     end

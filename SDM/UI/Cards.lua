@@ -180,17 +180,25 @@ function UI.ShowPollCard(views)
         pollCard.later:SetPoint("RIGHT", pollCard.vote, "LEFT", -8, 0)
     end
     local now = LibGuildSync.Now()
+    local function Who(view)
+        return ("%s · closes in %s"):format(ns.NameOf(view.author), ns.Polls.Span(view.closeAt - now))
+    end
     local lines = {}
-    for i, view in ipairs(views) do
-        if i > 3 then
-            lines[#lines + 1] = ns.Paint("grey", ("and %d more in the Polls tab"):format(#views - 3))
-            break
+    if #views == 1 then
+        -- one poll: who asks under the title, and the question
+        lines[1] = ns.Paint("white", views[1].q)
+    else
+        for i, view in ipairs(views) do
+            if i > 3 then
+                lines[#lines + 1] = ns.Paint("grey", ("and %d more"):format(#views - 3))
+                break
+            end
+            lines[#lines + 1] = ns.Paint("white", view.q)
+            lines[#lines + 1] = ns.Paint("grey", Who(view))
         end
-        lines[#lines + 1] = ns.Paint("white", view.q)
-        lines[#lines + 1] = ns.Paint("grey", ("%s · closes in %s"):format(ns.NameOf(view.author), ns.Polls.Span(view.closeAt - now)))
     end
     pollCard.title:SetText(#views == 1 and "A new poll" or ("%d new polls"):format(#views))
-    pollCard.subtitle:SetText("The officers are asking. One vote each.")
+    pollCard.subtitle:SetText(#views == 1 and Who(views[1]) or "")
     pollCard.text:SetText(table.concat(lines, "\n"))
     -- as tall as its questions: a long one wraps to three lines
     pollCard:SetHeight(math.max(150, 64 + (pollCard.text:GetStringHeight() or 0) + 56))

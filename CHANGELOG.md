@@ -3,6 +3,12 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 0.5.8 (2026-12-06)
+
+**Changed**
+- **Fewer words in the Polls tab.** The line of instructions under a poll is gone: hover an answer to see who picked it and what a click does. A poll shows who posted it and when it closes on one line, with "pick several" or "totals only" when they apply. Under the answers there is just "3 voted · 12 members have polls".
+- Shorter confirmations ("Say this poll in guild chat?"), a shorter card for a new poll, and "No polls right now."
+
 ## 0.5.7 (2026-12-06)
 
 **Fixed**
