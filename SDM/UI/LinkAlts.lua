@@ -121,7 +121,7 @@ function UI.LinkAlts(mainGUID)
         holder.hint = hint
         function holder:Say(problem)
             self.problem = problem or nil
-            hint:SetText(problem and ns.Paint("red", problem) or "Type an alt's name, then Tab, Enter or click to link it.")
+            hint:SetText(problem and ns.Paint("red", problem) or "Type an alt's name.")
         end
         holder:Say(nil)
         holder.box = UI.NameBox(holder, 230, function(text)
@@ -181,7 +181,7 @@ function UI.LinkAlts(mainGUID)
 
     local title = own and "Link alts to this main" or ("Link alts to " .. ns.NameOf(mainGUID))
     UI.Dialog(title, {
-        { key = "alts", label = own and "This character is your main. Its alts share its Monkey Coins." or "Officer: these links win over everyone else's.", kind = "custom", build = Build, height = 44 + ROWS * 24 + 16 },
+        { key = "alts", label = own and "Alts share their main's Monkey Coins." or "Officer: these links win over everyone else's.", kind = "custom", build = Build, height = 44 + ROWS * 24 + 16 },
     }, function()
         return true
     end, { ok = "Done", cancel = false })
@@ -232,7 +232,7 @@ function UI.PickMain(altGUID)
         hint:SetWordWrap(false)
         function holder:Say(problem)
             self.problem = problem or nil
-            hint:SetText(problem and ns.Paint("red", problem) or "Type the main's name, then Tab, Enter or click.")
+            hint:SetText(problem and ns.Paint("red", problem) or "Type the main's name.")
         end
         holder:Say(nil)
         holder.box = UI.NameBox(holder, 230, function(text)
@@ -267,7 +267,7 @@ function UI.PickMain(altGUID)
 
     local title = own and "Pick this character's main" or ("Pick the main of " .. ns.NameOf(altGUID))
     UI.Dialog(title, {
-        { key = "main", label = own and "This character is in an alt rank. It shares its main's Monkey Coins." or "Officer: this link wins over everyone else's.", kind = "custom", build = Build, height = 78 },
+        { key = "main", label = own and "An alt shares its main's Monkey Coins." or "Officer: this link wins over everyone else's.", kind = "custom", build = Build, height = 78 },
     }, function()
         return true
     end, { ok = "Done", cancel = false })

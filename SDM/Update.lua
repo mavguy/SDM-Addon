@@ -103,7 +103,7 @@ function Update.Show()
         or ("SDM %s: you have the newest version in the guild"):format(ns.VERSION)
     return UI.Dialog(title, {
         {
-            key = "link", label = "Click the link, press Ctrl+C, and open it in your browser:", kind = "custom", height = 24,
+            key = "link", label = "Copy this link and open it in your browser:", kind = "custom", height = 24,
             build = function(parent)
                 local box = UI.CopyBox(parent, 340, Update.URL)
                 Update.box = box
@@ -111,15 +111,12 @@ function Update.Show()
             end,
         },
         {
-            key = "how", label = "Then:", kind = "custom", height = 62,
+            -- one line of how (the page has the rest); it is the field's label
+            key = "how", label = "Then replace both folders, SDM and LibGuildSync, and type /reload.", kind = "custom", height = 1,
             build = function(parent)
-                local text = UI.Text(parent, "GameFontHighlightSmall", "white")
-                text:SetWidth(350)
-                text:SetSpacing(3)
-                text:SetText("1. On that page, follow Install (Download ZIP, or the PowerShell command).\n"
-                    .. "2. Replace both folders: SDM and LibGuildSync.\n"
-                    .. "3. Type /reload here. Your settings and the guild's data are kept.")
-                return text
+                local spacer = CreateFrame("Frame", nil, parent)
+                spacer:SetSize(1, 1)
+                return spacer
             end,
         },
     }, function()
@@ -150,6 +147,7 @@ end
 Quiet(ns)
 Quiet(ns.F)
 Quiet(ns.P)
+Quiet(ns.G)
 
 ns.On("DataChanged", Forget)
 ns.On("RosterUpdated", Forget)

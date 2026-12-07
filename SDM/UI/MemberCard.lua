@@ -46,9 +46,6 @@ local function Build()
     panel.doll:SetWidth(WIDTH - 20)
     panel.open = UI.FlatButton(panel, "Open in SDM", 100, 20)
     panel.open:SetPoint("BOTTOMRIGHT", -8, 8)
-    panel.missing = UI.Text(panel, "GameFontHighlightSmall", "muted")
-    panel.missing:SetPoint("BOTTOMLEFT", 10, 12)
-    panel.missing:SetPoint("RIGHT", panel.open, "LEFT", -6, 0)
 end
 
 -- Beside the card, on whichever side has room.
@@ -96,7 +93,6 @@ function MemberCard.Show(memberInfo)
     local note = ns.Profile.Note(guid)
     panel.notes:SetText(ns.Paint("acid", "NOTES  ") .. (note or ns.Paint("dim", "none")))
     panel.doll:SetGear(record and record.gr, guid, record and record.il)
-    panel.missing:SetText(record and "" or "Ask them to install SDM.")
     panel.open:SetScript("OnClick", function()
         UI.ShowMember(guid)
     end)

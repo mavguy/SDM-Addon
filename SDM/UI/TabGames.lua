@@ -1,0 +1,189 @@
+-- UI/TabGames.lua: the Monkeying Around tab: the day's game on the left, the
+-- day's leaderboard on the right.
+--
+-- The game (Games.lua): six rows of five tiles. A row fills as you type in
+-- the box under them; Enter or Guess plays it, and its tiles take their
+-- colours: in place, elsewhere, not there. The letters under the box keep
+-- what the tries have told so far. After six misses the day's letters show
+-- where the box was.
+--
+-- Few words on purpose: the board, a box and a button say how it is played.
+-- Other daily games get a place here later (a row of buttons to pick one).
+local _, ns = ...
+local UI = ns.UI
+local C = ns.COLORS
+local Games
+
+local TILE, GAP = 46, 6
+local SIDE = 300 -- the leaderboard's width
+
+-- A tile by its mark (2 in place, 1 elsewhere, 0 not there): its fill, the
+-- fill's strength, its border and its letter. The two bright fills carry a
+-- dark letter (bone-white on them is hard to read); a letter that isn't there
+-- goes dark and quiet.
+local LOOK = {
+    [2] = { C.acid, 0.85, C.acid, C.bg },
+    [1] = { C.gold, 0.85, C.gold, C.bg },
+    [0] = { C.line, 0.95, C.line, C.muted },
+}
+
+local function Paint(tile, letter, mark, typing)
+    tile.letter:SetText(letter or "")
+    local look = mark and LOOK[mark]
+    if look then
+        tile:SetBackdropColor(look[1][1], look[1][2], look[1][3], look[2])
+        tile:SetBackdropBorderColor(look[3][1], look[3][2], look[3][3], 1)
+    else
+        local border = typing and C.muted or C.line
+        tile:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], 0.97)
+        tile:SetBackdropBorderColor(border[1], border[2], border[3], 1)
+    end
+    local color = look and look[4] or C.white
+    tile.letter:SetTextColor(color[1], color[2], color[3])
+    tile.mark = mark
+end
+
+-- "A B C ...": each letter in the colour of what is known of it.
+local KEY_COLOR = { [2] = "acid", [1] = "gold", [0] = "dim" }
+local function Keys(known, from, to)
+    local parts = {}
+    for code = from, to do
+        local letter = string.char(code)
+        parts[#parts + 1] = ns.Paint(KEY_COLOR[known[letter]] or "white", letter)
+    end
+    return table.concat(parts, " ")
+end
+
+local function Refresh(panel)
+    local state = Games.State()
+    local over = Games.Over(state)
+    local rows = Games.Rows(state)
+    local typed = over and "" or Games.Clean(panel.box:GetText())
+    for r = 1, Games.TRIES do
+        local row = rows[r]
+        for c = 1, Games.LETTERS do
+            local tile = panel.tiles[r][c]
+            if row then
+                Paint(tile, row.try:sub(c, c), row.marks[c])
+            elseif r == #rows + 1 and c <= #typed then
+                Paint(tile, typed:sub(c, c), nil, true)
+            else
+                Paint(tile, "", nil)
+            end
+        end
+    end
+    panel.box:SetShown(not over)
+    panel.guess:SetShown(not over)
+    panel.guess:SetEnabled(#typed == Games.LETTERS)
+    panel.answer:SetText(over and not state.won and Games.Reveal(state) or "")
+    local known = Games.Letters(state)
+    panel.keys:SetText(Keys(known, 65, 77) .. "\n" .. Keys(known, 78, 90))
+    panel.list:SetItems(Games.Board(), true)
+end
+
+local function Build(panel)
+    Games = ns.Games
+
+    local header = UI.Header(panel, "Monkeying Around")
+    header:SetPoint("TOPLEFT", 4, -2)
+
+    -- the game: centred in what the leaderboard leaves
+    local game = CreateFrame("Frame", nil, panel)
+    game:SetPoint("TOPLEFT", 0, -30)
+    game:SetPoint("BOTTOMRIGHT", -(SIDE + 8), 0)
+    local width = Games.LETTERS * TILE + (Games.LETTERS - 1) * GAP
+    local height = Games.TRIES * TILE + (Games.TRIES - 1) * GAP
+    local board = CreateFrame("Button", nil, game)
+    board:SetSize(width, height)
+    board:SetPoint("TOP", 0, -22)
+    local title = UI.Eyebrow(game, "Daily Word")
+    title:SetPoint("BOTTOMLEFT", board, "TOPLEFT", 0, 6)
+    panel.title = title
+
+    panel.tiles = {}
+    for r = 1, Games.TRIES do
+        panel.tiles[r] = {}
+        for c = 1, Games.LETTERS do
+            local tile = CreateFrame("Frame", nil, board, "BackdropTemplate")
+            UI.Backdrop(tile, C.bg, C.line)
+            tile:SetSize(TILE, TILE)
+            tile:SetPoint("TOPLEFT", (c - 1) * (TILE + GAP), -(r - 1) * (TILE + GAP))
+            tile.letter = UI.Text(tile, "GameFontNormalHuge", "white", "CENTER")
+            tile.letter:SetPoint("CENTER", 0, 0)
+            panel.tiles[r][c] = tile
+        end
+    end
+
+    local box = UI.Input(game, 96, Games.LETTERS)
+    box:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 44, -14)
+    panel.box = box
+    local function Play()
+        if Games.Try(box:GetText()) then
+            box:SetText("")
+        end
+        UI.Refresh()
+        -- on with the next try (a click on Guess took the cursor out of the box)
+        if Games.Over(Games.State()) then
+            box:ClearFocus()
+        else
+            box:SetFocus()
+        end
+    end
+    panel.guess = UI.Button(game, "Guess", 70, Play)
+    panel.guess:SetPoint("LEFT", box, "RIGHT", 8, 0)
+    box:SetScript("OnTextChanged", function(self)
+        local text = self:GetText()
+        local clean = Games.Clean(text)
+        if text ~= clean then
+            self:SetText(clean) -- comes back here with the clean text
+            return
+        end
+        Refresh(panel)
+    end)
+    box:SetScript("OnEnterPressed", Play)
+    -- a click on the tiles puts the cursor in the box
+    board:SetScript("OnClick", function()
+        if box:IsShown() then
+            box:SetFocus()
+        end
+    end)
+    -- after six misses: the day's letters, where the box was
+    panel.answer = UI.Text(game, "GameFontNormalLarge", "gold", "CENTER")
+    panel.answer:SetPoint("TOP", board, "BOTTOM", 0, -16)
+    -- the alphabet, each letter in the colour of what the tries have told
+    panel.keys = UI.Text(game, "GameFontNormalLarge", "white", "CENTER")
+    panel.keys:SetPoint("TOP", board, "BOTTOM", 0, -50)
+    panel.keys:SetSpacing(6)
+
+    -- the day's leaderboard
+    local side = UI.Panel(panel)
+    side:SetPoint("TOPRIGHT", 0, -44)
+    side:SetPoint("BOTTOMRIGHT", 0, 0)
+    side:SetWidth(SIDE)
+    panel.side = side
+    local today = UI.Eyebrow(side, "Today")
+    today:SetPoint("TOPLEFT", 12, -10)
+    panel.list = UI.List(side, 24, function(row)
+        row.place = UI.Text(row, "GameFontHighlightSmall", "muted", "RIGHT")
+        row.place:SetPoint("LEFT", 2, 0)
+        row.place:SetWidth(20)
+        row.name = UI.Text(row, "GameFontHighlight")
+        row.name:SetPoint("LEFT", 30, 0)
+        row.name:SetPoint("RIGHT", -70, 0)
+        row.name:SetWordWrap(false)
+        row.tries = UI.Text(row, "GameFontHighlightSmall", "white", "RIGHT")
+        row.tries:SetPoint("RIGHT", -6, 0)
+        row.tries:SetWidth(60)
+    end, function(row, entry, index)
+        row.place:SetText(index)
+        row.name:SetText(ns.ColoredName(entry.guid))
+        row.tries:SetText(entry.n == 1 and "1 try" or (entry.n .. " tries"))
+        local me = ns.MyGUID()
+        UI.Shade(row, me ~= nil and entry.person == (ns.MainOf(me) or me))
+    end)
+    panel.list:SetPoint("TOPLEFT", 6, -30)
+    panel.list:SetPoint("BOTTOMRIGHT", -6, 6)
+    panel.list.emptyMessage = "Nobody yet."
+end
+
+UI.RegisterTab("games", "Monkeying Around", Build, Refresh, { order = 75 })

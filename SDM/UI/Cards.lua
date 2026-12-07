@@ -59,7 +59,9 @@ function UI.Toast(icon, text)
     end)
 end
 
--- A card: a framed window with the tabard, a title and a body.
+-- A card: a framed window with the tabard, a title and a body. Cards open
+-- in the same place, so each is shown with UI.Present: in front of the ones
+-- already there.
 local function Card(name, width, height)
     local card = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
     UI.Backdrop(card, C.bg, C.lineHover)
@@ -80,6 +82,15 @@ local function Card(name, width, height)
     card.subtitle:SetPoint("TOPLEFT", card.title, "BOTTOMLEFT", 0, -3)
     local close = CreateFrame("Button", nil, card, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", 2, 2)
+    -- The X hides the card itself. The click that comes with the game's
+    -- button asks the game's panel manager to (HideUIPanel), and in combat
+    -- that does nothing for an addon's window but print "Interface action
+    -- failed because of an AddOn": until 0.5.8 the X of They joined!, Run
+    -- scout and the welcome kit, left on it, did nothing in a fight. A card
+    -- can give its X more to do (a post or a poll is also marked read).
+    close:SetScript("OnClick", function()
+        card:Hide()
+    end)
     card.close = close
     if name then
         tinsert(UISpecialFrames, name)
@@ -147,7 +158,7 @@ function UI.ShowBoardCard(items, reading)
         Dismiss()
         UI.Open(officer and "board" or "news")
     end)
-    boardCard:Show()
+    UI.Present(boardCard)
 end
 
 -- Opens one post to read (a click in Guild News, or on its link in chat).
@@ -214,7 +225,7 @@ function UI.ShowPollCard(views)
         Dismiss()
         UI.ShowPoll(views[1].key)
     end)
-    pollCard:Show()
+    UI.Present(pollCard)
 end
 
 -- Run scout ----------------------------------------------------------------------------------------------
@@ -227,7 +238,7 @@ function UI.ShowScout(list, place)
         scoutCard.title:SetText("Run scout")
         scoutCard.note = UI.Text(scoutCard, "GameFontHighlightSmall", "grey")
         scoutCard.note:SetPoint("BOTTOMLEFT", 14, 14)
-        scoutCard.note:SetText("Unguilded players from your group. Turn this off in Options.")
+        scoutCard.note:SetText("Unguilded players from your group.")
         scoutCard.list = UI.List(scoutCard, 26, function(row)
             row.name = UI.Text(row, "GameFontHighlight")
             row.name:SetPoint("LEFT", 4, 0)
@@ -258,7 +269,7 @@ function UI.ShowScout(list, place)
     end
     scoutCard.subtitle:SetText(place and ("Met in " .. place) or "Your last group")
     scoutCard.list:SetItems(list)
-    scoutCard:Show()
+    UI.Present(scoutCard)
 end
 
 -- Welcome kit ---------------------------------------------------------------------------------------------
@@ -279,7 +290,8 @@ function UI.ShowWelcome(join)
         welcomeCard.text:SetPoint("TOPLEFT", 16, -66)
         welcomeCard.text:SetWidth(330)
         welcomeCard.text:SetSpacing(3)
-        -- the links can be selected and copied (Ctrl+C), not changed
+        -- the links can be selected and copied (Ctrl+C), not changed; their
+        -- tooltip says how
         local siteLabel = UI.Text(welcomeCard, "GameFontHighlightSmall", "muted")
         siteLabel:SetPoint("BOTTOMLEFT", 16, 74)
         siteLabel:SetWidth(58)
@@ -292,9 +304,6 @@ function UI.ShowWelcome(join)
         discordLabel:SetText("Discord")
         welcomeCard.discord = UI.CopyBox(welcomeCard, 210, ns.DEFAULT_DISCORD)
         welcomeCard.discord:SetPoint("LEFT", discordLabel, "RIGHT", 6, 0)
-        local copyHint = UI.Text(welcomeCard, "GameFontHighlightSmall", "dim")
-        copyHint:SetPoint("BOTTOMLEFT", 16, 96)
-        copyHint:SetText("Click a link, then Ctrl+C to copy it.")
         welcomeCard.ok = UI.Button(welcomeCard, "Let's go", 110, function()
             welcomeCard:Hide()
         end)
@@ -313,7 +322,7 @@ function UI.ShowWelcome(join)
     welcomeCard.text:SetText(table.concat(lines, "\n"))
     welcomeCard.site:SetFixed(ns.WEBSITE)
     welcomeCard.discord:SetFixed(kit.discord)
-    welcomeCard:Show()
+    UI.Present(welcomeCard)
 end
 
 -- Say welcome (for the inviter, when their recruit joins) ------------------------------------------------
@@ -333,5 +342,5 @@ function UI.ShowWelcomeSayHi(name)
         ns.SendGuildChat(("Welcome to Sonic Death Monkey, %s!"):format(first))
         sayHi:Hide()
     end)
-    sayHi:Show()
+    UI.Present(sayHi)
 end

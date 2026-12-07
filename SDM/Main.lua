@@ -1,7 +1,7 @@
 -- Main.lua: starting up, saving at logout, and the /sdm commands.
 local ADDON_NAME, ns = ...
 local Lib = LibGuildSync
-local F, P = ns.F, ns.P
+local F, P, G = ns.F, ns.P, ns.G
 
 -- SDM only works for characters in Sonic Death Monkey. Sync and everything
 -- built on it start once the game says this character is in the guild; on
@@ -20,6 +20,7 @@ local function CheckGuild()
             Lib.Start(ns)
             Lib.Start(F)
             Lib.Start(P)
+            Lib.Start(G)
             ns.Try(ns.UI.CreateMinimapButton)
         end
     elseif ns.outside ~= true then
@@ -43,7 +44,8 @@ local function Ready()
     local record = ns.Data.GetOwnRecord(true)
     local ledger = F.Data.GetOwnRecord(true)
     local polls = P.Data.GetOwnRecord(true)
-    if not record or not ledger or not polls then
+    local games = G.Data.GetOwnRecord(true)
+    if not record or not ledger or not polls or not games then
         return
     end
     if not ns.Data.IsShareable(record) or record.av ~= ns.VERSION_NUM then
@@ -54,6 +56,9 @@ local function Ready()
     end
     if not P.Data.IsShareable(polls) or polls.av ~= P.VERSION_NUM then
         P.Data.TouchOwn(polls)
+    end
+    if not G.Data.IsShareable(games) or games.av ~= G.VERSION_NUM then
+        G.Data.TouchOwn(games)
     end
     if not ns.ready then
         ns.ready = true
@@ -78,6 +83,7 @@ events:SetScript("OnEvent", function(_, event, name)
         ns.Data.Load()
         F.Data.Load()
         P.Data.Load()
+        G.Data.Load()
     elseif event == "PLAYER_LOGIN" then
         ns.loginServerTime = Lib.Now()
         CheckGuild()
@@ -97,6 +103,7 @@ events:SetScript("OnEvent", function(_, event, name)
         ns.Data.PackForSave(ns.db)
         F.Data.PackForSave(F.db)
         P.Data.PackForSave(P.db)
+        G.Data.PackForSave(G.db)
     end
 end)
 
@@ -104,7 +111,8 @@ end)
 
 local TABS = { news = "news", board = "board", roster = "roster", events = "events", event = "events", gigs = "events", polls = "polls", poll = "polls", vote = "polls",
     crafters = "crafters", crafts = "crafters",
-    monkeys = "monkeys", fresh = "monkeys", recruits = "monkeys", coins = "coins", coin = "coins", monkeycoins = "coins", fleas = "coins", fp = "coins", points = "coins", options = "options", config = "options" }
+    monkeys = "monkeys", fresh = "monkeys", recruits = "monkeys", coins = "coins", coin = "coins", monkeycoins = "coins", fleas = "coins", fp = "coins", points = "coins", games = "games", game = "games", play = "games",
+    options = "options", config = "options" }
 
 local function Status()
     local available = ns.Update.Available()
@@ -120,7 +128,8 @@ local function Status()
     ns.Print("Profiles sync: %s", ns.Sync.Describe and ns.Sync.Describe() or "?")
     ns.Print("Monkey Coins sync: %s", F.Sync.Describe and F.Sync.Describe() or "?")
     ns.Print("Polls sync: %s", P.Sync.Describe and P.Sync.Describe() or "?")
-    ns.Print("Messages waiting: %d%s", ns.Comm.QueueSize() + F.Comm.QueueSize() + P.Comm.QueueSize(), (ns.Comm.IsPaused() and " (paused: boss fight or PvP match)") or "")
+    ns.Print("Games sync: %s", G.Sync.Describe and G.Sync.Describe() or "?")
+    ns.Print("Messages waiting: %d%s", ns.Comm.QueueSize() + F.Comm.QueueSize() + P.Comm.QueueSize() + G.Comm.QueueSize(), (ns.Comm.IsPaused() and " (paused: boss fight or PvP match)") or "")
     ns.Print("Map dots: %s", ns.Map.available and "on" or "off (HereBeDragons didn't load)")
     local stopped = ns.state and ns.state.blocked and #ns.state.blocked or 0
     if stopped > 0 then
@@ -130,7 +139,7 @@ end
 
 local function Help()
     ns.Print("/sdm: open or close the window")
-    ns.Print("/sdm news | board | roster | events | polls | crafters | monkeys | coins | options: open a tab")
+    ns.Print("/sdm news | board | roster | events | polls | crafters | monkeys | coins | games | options: open a tab")
     ns.Print("/sdm scout: unguilded players from your last group")
     ns.Print("/sdm welcome: show the welcome kit")
     ns.Print("/sdm sync: ask the guild for anything you're missing")
@@ -175,10 +184,12 @@ SlashCmdList.SDM = function(text)
         ns.Sync.SendHello(true)
         F.Sync.SendHello(true)
         P.Sync.SendHello(true)
+        G.Sync.SendHello(true)
     elseif command == "debug" then
         ns.debugEnabled = not ns.debugEnabled
         F.debugEnabled = ns.debugEnabled
         P.debugEnabled = ns.debugEnabled
+        G.debugEnabled = ns.debugEnabled
         ns.Print("Debug messages %s.", ns.debugEnabled and "on" or "off")
     else
         Help()

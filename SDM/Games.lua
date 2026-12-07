@@ -1,0 +1,335 @@
+-- Games.lua: the mini-games of the Monkeying Around tab, and their results.
+--
+-- Results travel on a channel of their own (ns.G, prefix "SDMGames"), new in
+-- 0.5.9: an older SDM doesn't listen on it, and a result never resends
+-- anything else. A member's record holds their own results, newest first:
+--   sc  { { g = game, d = the day (Daily.Today), n = tries, t = when } }
+-- one for a game on a day, written when the game is won.
+--
+-- Game 1: five letters, six tries, the same for the whole guild on a day
+-- (Daily.Deal). A try is marked letter by letter: 2 in its place, 1 elsewhere,
+-- 0 not there (a letter counts as often as it is there). Any five letters are
+-- a try. Progress is kept for the account (ns.state.daily), so an alt doesn't
+-- get a second go; the result goes into the record of the character that won.
+--
+-- The leaderboard of a day: one line a person (a main and its alts are one,
+-- the first of their results counts), fewest tries first, then who was first.
+local _, ns = ...
+local Lib = LibGuildSync
+local G = ns.G
+local Pack, Data = G.Pack, G.Data
+local Daily = ns.Daily
+
+local Games = {}
+ns.Games = Games
+
+Games.FIVE = 1
+Games.TRIES, Games.LETTERS = 6, 5
+local MAX_GAME = 31      -- the game numbers a record may hold (room for games to come)
+local MAX_TRIES = 250
+local MAX_RESULTS = 60
+local KEEP_DAYS = 14     -- our own results older than this are dropped
+local FORMAT = 1
+
+Pack.LIMITS = { text = 48, list = 10 }
+G.Sync.QUICK_KINDS.S = true
+
+-- Records ------------------------------------------------------------------------------
+
+local function Section(writer, fill)
+    local body = Pack.Writer()
+    fill(body)
+    writer:Str(body:Result())
+end
+
+function Pack.WriteRecord(writer, guid, record)
+    local w = Pack.Writer()
+    w:Str(guid)
+    w:Str(record.n or "")
+    w:UInt(record.t)
+    w:UInt(record.av or 0)
+    w:Str(record.rl or "")
+    w:Byte(FORMAT)
+    Section(w, function(s) -- results
+        local list = record.sc or {}
+        s:UInt(#list)
+        for _, result in ipairs(list) do
+            s:Byte(result.g)
+            s:UInt(result.d)
+            s:Byte(result.n)
+            s:UInt(result.t)
+        end
+    end)
+    writer:Str(w:Result())
+end
+
+function Pack.ReadRecord(reader)
+    reader = reader:Sub(reader:UInt())
+    local guid = reader:Str(40)
+    local record = { n = reader:Str(48), t = reader:UInt(), av = reader:UInt(), rl = reader:Str() }
+    if record.n == "" then
+        record.n = nil
+    end
+    if record.rl == "" then
+        record.rl = nil
+    end
+    if reader:AtEnd() or reader:Byte() < 1 or reader:AtEnd() then
+        return guid, record
+    end
+    local s = reader:Sub(reader:UInt())
+    local count = s:UInt()
+    if count > MAX_RESULTS then
+        error("too many results", 0)
+    end
+    record.sc = {}
+    for i = 1, count do
+        record.sc[i] = { g = s:Byte(), d = s:UInt(), n = s:Byte(), t = s:UInt() }
+    end
+    return guid, record
+end
+
+local function Whole(value, min, max)
+    return type(value) == "number" and value == math.floor(value) and value >= min and value <= max
+end
+
+function Data.CleanRecord(record, now)
+    local clean = Data.CleanBase(record, now)
+    if not clean then
+        return nil
+    end
+    clean.sc = {}
+    local seen = {}
+    for _, result in ipairs(type(record.sc) == "table" and record.sc or {}) do
+        if type(result) == "table" and Whole(result.g, 1, MAX_GAME) and Whole(result.d, 10000, 99999) and Whole(result.n, 1, MAX_TRIES)
+                and Whole(result.t, Lib.MIN_TIME, now and now + 300 or 1e12) and #clean.sc < MAX_RESULTS then
+            local key = result.g .. ":" .. result.d
+            if not seen[key] then
+                seen[key] = true
+                clean.sc[#clean.sc + 1] = { g = result.g, d = result.d, n = result.n, t = result.t }
+            end
+        end
+    end
+    return clean
+end
+
+Data.STATS = 1
+function Data.Stats(record)
+    return #(record.sc or {})
+end
+
+function Data.NewOwnRecord()
+    return { t = 0, sc = {} }
+end
+
+-- Our own record from someone else's copy (a reinstall): take what ours lacks.
+function Data.AdoptOwn(own, record)
+    if (own.sc == nil or #own.sc == 0) and type(record.sc) == "table" and #record.sc > 0 then
+        own.sc = record.sc
+        return true
+    end
+    return false
+end
+
+function G.Sync.OwnReady()
+    return ns.ready == true and not ns.outside
+end
+
+local function Records()
+    local guild = Data.CurrentGuild()
+    return guild and guild.members or {}
+end
+
+-- The game ---------------------------------------------------------------------------------
+
+-- What was typed, as a try: its letters, upper case, five at most.
+function Games.Clean(text)
+    if type(text) ~= "string" then
+        return ""
+    end
+    return (text:upper():gsub("[^A-Z]", "")):sub(1, Games.LETTERS)
+end
+
+-- A try against the day's letters: { 2 | 1 | 0, ... }.
+function Games.Marks(try, target)
+    local marks, left = {}, {}
+    for i = 1, Games.LETTERS do
+        local letter = target:sub(i, i)
+        if try:sub(i, i) == letter then
+            marks[i] = 2
+        else
+            left[letter] = (left[letter] or 0) + 1
+        end
+    end
+    for i = 1, Games.LETTERS do
+        if not marks[i] then
+            local letter = try:sub(i, i)
+            if (left[letter] or 0) > 0 then
+                left[letter] = left[letter] - 1
+                marks[i] = 1
+            else
+                marks[i] = 0
+            end
+        end
+    end
+    return marks
+end
+
+-- Today's game for this account: { d = the day, g = { the tries so far },
+-- won, by = the character that won }. A new day starts a new one.
+function Games.State()
+    local day = Daily.Today()
+    local all = ns.state.daily
+    local state = all[Games.FIVE]
+    if type(state) ~= "table" or state.d ~= day or type(state.g) ~= "table" then
+        state = { d = day, g = {} }
+        all[Games.FIVE] = state
+    end
+    return state
+end
+
+function Games.Over(state)
+    return state.won == true or #state.g >= Games.TRIES
+end
+
+-- The tries so far with their marks: { { try = "ABCDE", marks = { ... } } }.
+function Games.Rows(state)
+    local target = Daily.Deal(Games.FIVE, state.d)
+    local rows = {}
+    for i, try in ipairs(state.g) do
+        rows[i] = { try = try, marks = Games.Marks(try, target) }
+    end
+    return rows
+end
+
+-- What the tries so far say of each letter: [letter] = its best mark.
+function Games.Letters(state)
+    local known = {}
+    for _, row in ipairs(Games.Rows(state)) do
+        for i = 1, Games.LETTERS do
+            local letter = row.try:sub(i, i)
+            known[letter] = math.max(known[letter] or 0, row.marks[i])
+        end
+    end
+    return known
+end
+
+-- The day's letters, once the game is over (to show after six misses).
+function Games.Reveal(state)
+    return Games.Over(state) and Daily.Deal(Games.FIVE, state.d) or nil
+end
+
+local cache
+
+function Games.Invalidate()
+    cache = nil
+end
+
+-- Writes a result into our record: one for a game on a day.
+function Games.Publish(game, day, tries)
+    local record = Data.GetOwnRecord(true)
+    if not record then
+        return false
+    end
+    record.sc = record.sc or {}
+    for _, result in ipairs(record.sc) do
+        if result.g == game and result.d == day then
+            return false
+        end
+    end
+    table.insert(record.sc, 1, { g = game, d = day, n = tries, t = Lib.Now() })
+    while #record.sc > MAX_RESULTS do
+        table.remove(record.sc)
+    end
+    Games.Invalidate()
+    Data.TouchOwn(record, "S")
+    return true
+end
+
+-- A try at today's game. True when it was taken (five letters, game not over).
+function Games.Try(text)
+    local state = Games.State()
+    local try = Games.Clean(text)
+    if Games.Over(state) or #try ~= Games.LETTERS then
+        return false
+    end
+    state.g[#state.g + 1] = try
+    if try == Daily.Deal(Games.FIVE, state.d) then
+        state.won, state.by = true, ns.MyGUID()
+        Games.Publish(Games.FIVE, state.d, #state.g)
+    end
+    ns.Fire("GamesChanged")
+    return true
+end
+
+-- A day's leaderboard: { { guid = the character, person = their main, n =
+-- tries, t = when } }, fewest tries first, then the earliest.
+function Games.Board(game, day)
+    game, day = game or Games.FIVE, day or Daily.Today()
+    local key = game .. ":" .. day
+    if cache and cache[key] then
+        return cache[key]
+    end
+    local members = ns.Members()
+    local first = {}
+    for guid, record in pairs(Records()) do
+        if members[guid] then
+            for _, result in ipairs(record.sc or {}) do
+                if result.g == game and result.d == day and (game ~= Games.FIVE or result.n <= Games.TRIES) then
+                    local person = ns.MainOf(guid) or guid
+                    local have = first[person]
+                    if not have or result.t < have.t or (result.t == have.t and guid < have.guid) then
+                        first[person] = { guid = guid, person = person, n = result.n, t = result.t }
+                    end
+                end
+            end
+        end
+    end
+    local list = {}
+    for _, entry in pairs(first) do
+        list[#list + 1] = entry
+    end
+    table.sort(list, function(a, b)
+        if a.n ~= b.n then
+            return a.n < b.n
+        elseif a.t ~= b.t then
+            return a.t < b.t
+        end
+        return a.guid < b.guid
+    end)
+    cache = cache or {}
+    cache[key] = list
+    return list
+end
+
+-- Our record kept small, and a win of ours that isn't in it yet (made before
+-- the guild was known) written now.
+function Games.Tidy()
+    local record = Data.GetOwnRecord(true)
+    if not record then
+        return
+    end
+    local today, changed = Daily.Today(), false
+    record.sc = record.sc or {}
+    for i = #record.sc, 1, -1 do
+        if record.sc[i].d < today - KEEP_DAYS then
+            table.remove(record.sc, i)
+            changed = true
+        end
+    end
+    if changed then
+        Games.Invalidate()
+        Data.TouchOwn(record, "S")
+    end
+    local state = Games.State()
+    if state.won and state.by == ns.MyGUID() then
+        Games.Publish(Games.FIVE, state.d, #state.g)
+    end
+end
+
+G.On("DataChanged", function()
+    Games.Invalidate()
+    ns.Fire("GamesChanged")
+end)
+ns.On("DataChanged", Games.Invalidate)
+ns.On("RosterUpdated", Games.Invalidate)
+ns.On("Ready", Games.Tidy)

@@ -3,6 +3,20 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 0.5.9 (2026-12-06)
+
+**New**
+- **Monkeying Around.** A new tab for mini-games, with a guild leaderboard. The first game is **Daily Word**: the whole guild gets the same five-letter word each day and six tries at it. Type five letters and press Enter: green is the right letter in the right place, gold is in the word but somewhere else, grey isn't in the word. The leaderboard shows who got today's word and in how many tries. One go a day (your alts share it). `/sdm games` opens it.
+- **Polls can have seven answers.** Members still on SDM 0.5.6 to 0.5.8 don't see a seven-answer poll until they update; everything else keeps working for them, and they can vote in it by whisper.
+
+**Changed**
+- **Fewer words.** Lines that explained what you can see for yourself are gone or shorter, all over the addon: under the Guild News, Events, Crafters and Officer Board titles, in the Link alts, note, join date, invite and update windows, in Options, on Run scout and on the welcome kit. What a click does is in tooltips: hover a link to copy for how to copy it, and an Initiate on the Officer Board for what a click opens.
+- A member's SDM version on their Roster profile now shows to officers only.
+
+**Fixed**
+- **The X on SDM's pop-ups did nothing in a fight.** On They joined!, Run scout and the welcome kit, the X now closes the pop-up in combat too.
+- A pop-up now opens in front of SDM's other pop-ups instead of possibly behind one (the window with the invite line to copy could open behind Run scout).
+
 ## 0.5.8 (2026-12-06)
 
 **Changed**

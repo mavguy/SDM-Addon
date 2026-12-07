@@ -36,11 +36,10 @@ local function ShowItem(row)
 end
 
 local function Build(panel)
+    -- No line under the title (few words, 0.5.9): what a click does is in each
+    -- row's tooltip, and the feed shows what it holds.
     local header = UI.Header(panel, "Guild News")
     header:SetPoint("TOPLEFT", 4, -2)
-    local hint = UI.Text(panel, "GameFontHighlightSmall", "grey")
-    hint:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-    hint:SetText("Officer posts, polls, levels, deaths, epics, first clears, professions, new members. Click a name, a post or a poll to open it.")
     local options = UI.Button(panel, "News options", 120, function()
         UI.Show("options")
     end)
@@ -102,9 +101,9 @@ local function Build(panel)
         row.text:SetText((item.pinned and ns.Paint("acid", "PINNED  ") or "") .. ns.News.Text(item, true))
         row.when:SetText(ns.Ago(item.t) .. " ago")
     end)
-    panel.list:SetPoint("TOPLEFT", 0, -44)
+    panel.list:SetPoint("TOPLEFT", 0, -30)
     panel.list:SetPoint("BOTTOMRIGHT", 0, 0)
-    panel.list.emptyMessage = "No news yet. Officers' posts, and what guildmates with SDM get up to (level 10s, deaths, epics, first dungeon and raid clears), show up here."
+    panel.list.emptyMessage = "No news yet."
 end
 
 local function Refresh(panel)

@@ -17,6 +17,17 @@
 --   pc  an officer's changes to another officer's poll
 --       { { p = poll key, k = 1 closed | 2 removed, t } }
 --
+-- A seventh answer (0.5.9). An SDM from 0.5.6 to 0.5.8 reads polls of up to
+-- six answers and votes for the first six, and raises on a seventh: it would
+-- throw away the whole record, with whatever followed it in the same message,
+-- at every sync. So what such an SDM can't read never reaches its reader: a
+-- poll with seven answers, and a vote that picks a seventh, are written in
+-- three sections of their own after the four it knows (it stops reading
+-- there). In memory they sit in pl, pv and px with the rest. A member on one
+-- of those versions doesn't see a seven-answer poll (they can vote by
+-- whisper, like members without SDM); everything else works for them as
+-- before. A record with nothing of the kind is written exactly as it was.
+--
 -- Everyone reads them the same way (Polls.Build):
 --   a poll counts while its author is an officer in the guild;
 --   one vote per person: a main and its alts are one voter, and the newest
@@ -40,7 +51,11 @@ local Polls = {}
 ns.Polls = Polls
 
 Polls.MAX_POLLS = 8                         -- polls one officer can have up at once
-Polls.MIN_OPTIONS, Polls.MAX_OPTIONS = 2, 6
+Polls.MIN_OPTIONS, Polls.MAX_OPTIONS = 2, 7
+-- What an SDM before 0.5.9 reads (see above): six answers, and votes for them.
+Polls.OLD_OPTIONS = 6
+Polls.WIDE_SINCE = Lib.VersionNumber("0.5.9")   -- the first SDM that shows a seventh answer
+local OLD_MASKS = 2 ^ Polls.OLD_OPTIONS
 Polls.QUESTION_MAX, Polls.OPTION_MAX = 120, 50
 Polls.DAYS = { 1, 3, 7, 14 }                -- how long a poll can stay open
 Polls.DEFAULT_DAYS = 7
@@ -89,6 +104,47 @@ local function Section(writer, fill)
     writer:Str(body:Result())
 end
 
+-- More than an SDM before 0.5.9 reads: a poll with a seventh answer, a vote
+-- that picks one.
+local function WidePoll(poll)
+    return #poll.o > Polls.OLD_OPTIONS
+end
+
+local function WideVote(vote)
+    return vote.c >= OLD_MASKS
+end
+
+-- A list in two, in its order: the entries without, and with, what wide(entry) finds.
+local function Split(list, wide)
+    local plain, more = {}, {}
+    for _, entry in ipairs(list or {}) do
+        if wide(entry) then
+            more[#more + 1] = entry
+        else
+            plain[#plain + 1] = entry
+        end
+    end
+    return plain, more
+end
+
+-- Two lists that are each in order (before(a, b): a comes first) as one.
+local function Merge(first, second, before)
+    if #second == 0 then
+        return first
+    end
+    local merged, i, j = {}, 1, 1
+    while i <= #first or j <= #second do
+        if j > #second or (i <= #first and not before(second[j], first[i])) then
+            merged[#merged + 1] = first[i]
+            i = i + 1
+        else
+            merged[#merged + 1] = second[j]
+            j = j + 1
+        end
+    end
+    return merged
+end
+
 function Pack.WriteRecord(writer, guid, record)
     local w = Pack.Writer()
     w:Str(guid)
@@ -98,8 +154,12 @@ function Pack.WriteRecord(writer, guid, record)
     w:Str(record.rl or "")
     w:Byte(FORMAT)
 
-    Section(w, function(s) -- polls
-        local list = record.pl or {}
+    -- what an older SDM reads, and what only 0.5.9 does (see the top)
+    local polls, widePolls = Split(record.pl, WidePoll)
+    local votes, wideVotes = Split(record.pv, WideVote)
+    local whispered, wideWhispered = Split(record.px, WideVote)
+
+    local function WritePolls(s, list)
         s:UInt(#list)
         for _, poll in ipairs(list) do
             s:UInt(poll.id)
@@ -114,20 +174,16 @@ function Pack.WriteRecord(writer, guid, record)
                 s:Str(option)
             end
         end
-    end)
-
-    Section(w, function(s) -- our votes
-        local list = record.pv or {}
+    end
+    local function WriteVotes(s, list)
         s:UInt(#list)
         for _, vote in ipairs(list) do
             s:Str(vote.p)
             s:UInt(vote.c)
             s:UInt(vote.t)
         end
-    end)
-
-    Section(w, function(s) -- votes whispered to us
-        local list = record.px or {}
+    end
+    local function WriteWhispered(s, list)
         s:UInt(#list)
         for _, vote in ipairs(list) do
             s:UInt(vote.id)
@@ -135,8 +191,17 @@ function Pack.WriteRecord(writer, guid, record)
             s:UInt(vote.c)
             s:UInt(vote.t)
         end
-    end)
+    end
 
+    Section(w, function(s) -- polls
+        WritePolls(s, polls)
+    end)
+    Section(w, function(s) -- our votes
+        WriteVotes(s, votes)
+    end)
+    Section(w, function(s) -- votes whispered to us
+        WriteWhispered(s, whispered)
+    end)
     Section(w, function(s) -- our changes to other officers' polls
         local list = record.pc or {}
         s:UInt(#list)
@@ -146,6 +211,19 @@ function Pack.WriteRecord(writer, guid, record)
             s:UInt(change.t)
         end
     end)
+    -- seven answers: only when there is something of the kind, so that any
+    -- other record is written as an older SDM writes it
+    if #widePolls + #wideVotes + #wideWhispered > 0 then
+        Section(w, function(s)
+            WritePolls(s, widePolls)
+        end)
+        Section(w, function(s)
+            WriteVotes(s, wideVotes)
+        end)
+        Section(w, function(s)
+            WriteWhispered(s, wideWhispered)
+        end)
+    end
 
     writer:Str(w:Result())
 end
@@ -171,12 +249,12 @@ function Pack.ReadRecord(reader)
         return guid, record
     end
 
-    ReadSection(reader, function(s)
+    local function ReadPolls(s)
         local count = s:UInt()
         if count > Polls.MAX_POLLS then
             error("too many polls", 0)
         end
-        record.pl = {}
+        local list = {}
         for i = 1, count do
             local poll = { id = s:UInt(), t = s:UInt(), ex = s:UInt(), mu = s:Byte(), se = s:Byte(), cl = s:UInt() }
             poll.q = s:Str(Polls.QUESTION_MAX)
@@ -188,32 +266,42 @@ function Pack.ReadRecord(reader)
             for j = 1, options do
                 poll.o[j] = s:Str(Polls.OPTION_MAX)
             end
-            record.pl[i] = poll
+            list[i] = poll
         end
-    end)
-
-    ReadSection(reader, function(s)
+        return list
+    end
+    local function ReadVotes(s)
         local count = s:UInt()
         if count > MAX_VOTES then
             error("too many votes", 0)
         end
-        record.pv = {}
+        local list = {}
         for i = 1, count do
-            record.pv[i] = { p = s:Str(LIM.key), c = s:UInt(), t = s:UInt() }
+            list[i] = { p = s:Str(LIM.key), c = s:UInt(), t = s:UInt() }
         end
-    end)
-
-    ReadSection(reader, function(s)
+        return list
+    end
+    local function ReadWhispered(s)
         local count = s:UInt()
         if count > MAX_PROXIES then
             error("too many whispered votes", 0)
         end
-        record.px = {}
+        local list = {}
         for i = 1, count do
-            record.px[i] = { id = s:UInt(), g = s:Str(LIM.guid), c = s:UInt(), t = s:UInt() }
+            list[i] = { id = s:UInt(), g = s:Str(LIM.guid), c = s:UInt(), t = s:UInt() }
         end
-    end)
+        return list
+    end
 
+    ReadSection(reader, function(s)
+        record.pl = ReadPolls(s)
+    end)
+    ReadSection(reader, function(s)
+        record.pv = ReadVotes(s)
+    end)
+    ReadSection(reader, function(s)
+        record.px = ReadWhispered(s)
+    end)
     ReadSection(reader, function(s)
         local count = s:UInt()
         if count > MAX_CONTROLS then
@@ -223,6 +311,25 @@ function Pack.ReadRecord(reader)
         for i = 1, count do
             record.pc[i] = { p = s:Str(LIM.key), k = s:Byte(), t = s:UInt() }
         end
+    end)
+    -- seven answers (0.5.9): back among the rest, in their order (polls
+    -- oldest first, votes newest first)
+    ReadSection(reader, function(s)
+        record.pl = Merge(record.pl or {}, ReadPolls(s), function(a, b)
+            return a.id < b.id
+        end)
+    end)
+    ReadSection(reader, function(s)
+        record.pv = Merge(record.pv or {}, ReadVotes(s), function(a, b)
+            return a.t > b.t
+        end)
+    end)
+    ReadSection(reader, function(s)
+        local list = record.px or {}
+        for _, vote in ipairs(ReadWhispered(s)) do
+            list[#list + 1] = vote
+        end
+        record.px = list
     end)
     return guid, record
 end
@@ -530,14 +637,22 @@ function Polls.Waiting()
 end
 
 -- Members who can see polls: the ones whose SDM talks on the polls channel.
-function Polls.Reach()
+-- With a poll: the ones who can see that poll (one with a seventh answer only
+-- shows from 0.5.9).
+function Polls.Reach(view)
+    local wide = view ~= nil and #view.options > Polls.OLD_OPTIONS
     local members, n = ns.Members(), 0
     for guid, record in pairs(Records()) do
-        if members[guid] and (record.t or 0) > 0 then
+        if members[guid] and (record.t or 0) > 0 and (not wide or (record.av or 0) >= Polls.WIDE_SINCE) then
             n = n + 1
         end
     end
     return n
+end
+
+-- Members with polls whose SDM is too old to show this one.
+function Polls.Behind(view)
+    return Polls.Reach() - Polls.Reach(view)
 end
 
 -- "3 days", "5 hours", "20 minutes": how long until (or since) a time.

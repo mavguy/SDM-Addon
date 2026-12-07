@@ -67,6 +67,12 @@ local function NewPollDialog(panel)
         if not ok then
             return false, result
         end
+        -- a seventh answer: an SDM before 0.5.9 doesn't show the poll at all
+        local view = Polls.Find(result)
+        local behind = view and Polls.Behind(view) or 0
+        if behind > 0 then
+            ns.Print("%d member%s on an older SDM won't see a poll with seven answers.", behind, behind == 1 and "" or "s")
+        end
         panel.selected = result
         UI.Refresh()
         return true
@@ -208,7 +214,7 @@ local function ShowPoll(panel, view)
     if view.whispered > 0 then
         parts[#parts + 1] = ("%d by whisper"):format(view.whispered)
     end
-    parts[#parts + 1] = ("%d members have polls"):format(Polls.Reach())
+    parts[#parts + 1] = ("%d members have polls"):format(Polls.Reach(view))
     d.total:SetText(table.concat(parts, " · "))
 
     d.announce:SetShown(mine and view.open)

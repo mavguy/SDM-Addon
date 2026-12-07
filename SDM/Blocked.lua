@@ -250,14 +250,14 @@ end
 -- never put in the chat box for them (a line an addon writes there is refused
 -- the same way).
 function Blocked.OfferLine(line, title, why)
-    ns.Print("%s Type it yourself: |cffffffff%s|r", why or "The game only takes this typed by hand.", line)
+    ns.Print("%s |cffffffff%s|r", why or "The game only takes this typed by hand:", line)
     local UI = ns.UI
     if not (UI and UI.Dialog and UI.CopyBox) then
         return
     end
     return UI.Dialog(title or "Type this yourself", {
         {
-            key = "line", label = "Click the line, press Ctrl+C, close this, then press Enter and Ctrl+V:", kind = "custom", height = 24,
+            key = "line", label = "Copy this, then paste it in chat:", kind = "custom", height = 24,
             build = function(parent)
                 local box = UI.CopyBox(parent, 340, line)
                 Blocked.box = box

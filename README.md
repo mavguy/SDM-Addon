@@ -82,10 +82,11 @@ to this page to copy. Officers can list who is behind with Roster > "SDM out of 
 | Officer Board | **Officers only**: the last tab, shown to Officer+ ranks. Officers post here, and each post says who sees it: **Officers only** (on this board; new and edited posts pop up for officers) or **Everyone** (the post also goes to Guild News, where every member with SDM sees it in the News tab and gets it as a pop-up card or a chat line, their choice in Options; a member who was offline gets it at their next login). Officers also set the welcome kit's text (the website and Discord links are always SDM's), and review the **Initiates**: each one's level, Age in days, who invited them and when they were last seen, sortable, for promotion. Posts for officers only aren't shown to Members, and no post is sent to the website, though, like all SDM data, they travel in the guild's hidden addon messages. |
 | Roster | Every member with level, spec, guild rank and Age (days in the guild), sortable by column and filterable by name or note, rank, class, SDM installed or not, and online. Mains and alts are linked. Each profile shows talent points in each tree and the spec (Auto, or picked by tree name; druids pick Feral DPS or Feral Tank), professions, Notes and Monkey Coins, and a Gear view laid out like the character sheet (quality borders, and their 3D model while they're nearby). **Set as main** marks the character you're on as your main; the button then becomes **Link alts**, where you type an alt's name and the guild roster's matches drop down as you type (click one, or press Tab or Enter), like the mail window. A character in the Alt rank can't be a main: there the button reads **Pick main**, to say whose alt it is. Officers can link alts to anyone's main, and set the main of an Alt-rank character from its profile. |
 | Events | Raids, dungeons and guild events with tank, healer and DPS slots, a waitlist that moves up on its own, attendance and reminders. **Sign up** opens a small window: pick your role and Will attend or Maybe (your last role is remembered); after that the button reads **Change sign-up**, which can also remove it. **Edit** is for the event's creator and officers, and holds **Remove event**. A new event goes into the game's calendar by itself (one that missed it goes in the next time its creator saves it), and the creator's edits follow there. Removing an event deletes its calendar copy when your rank may delete guild events; otherwise the game won't allow it, and the copy is retitled "Cancelled: ..." instead (the game cuts calendar titles at 31 characters). Answers there and in SDM stay in step, and members without SDM who answer in the calendar show in the lineup. "Link in chat" posts a clickable event link. |
-| Polls | The officers ask, the guild answers. Each poll has a question, two to six answers and a closing time. Click an answer to vote; click it again to take your vote back, or another to change it, while the poll is open. Bars show how it stands, and hovering an answer shows who picked it (unless the poll is **totals only**). The tab counts the polls still waiting for your vote, and a new poll reaches you as a pop-up card or a chat line, your choice in Options. Officers get **New poll**, **Close now**, **Remove** and two guild chat buttons. See [Polls](#polls). |
+| Polls | The officers ask, the guild answers. Each poll has a question, two to seven answers and a closing time. Click an answer to vote; click it again to take your vote back, or another to change it, while the poll is open. Bars show how it stands, and hovering an answer shows who picked it (unless the poll is **totals only**). The tab counts the polls still waiting for your vote, and a new poll reaches you as a pop-up card or a chat line, your choice in Options. Officers get **New poll**, **Close now**, **Remove** and two guild chat buttons. See [Polls](#polls). |
 | Crafters | What SDM can make: pick a crafting profession to see its recipes, or search (gathering professions show on profiles only). Each recipe's name is in its item's quality colour, with the level needed to use the item. The quality filter keeps only **Rare**, **Epic** or **Legendary** items, and **Usable** keeps only what the character you're on can use (its level, and the armour and weapons its class can wear and wield). Pick a recipe to see, on the right, what it takes (its materials, each with its tooltip) and who can make it, with their skill, and whisper them with the chat icon. |
 | Fresh Monkeys | The Fresh Monkey Board: the Initiates who joined in the last two weeks, who invited them and where they met. Alts are never on it. Below it, recruiter stats with a monthly Top 5. |
 | Monkey Coins | Standings of mains (sortable, filterable) and each member's history. Officers add or remove coins with a reason, and undo entries with a reason; undone entries stay visible. |
+| Monkeying Around | Mini-games with a guild leaderboard. The first is **Daily Word**: the whole guild gets the same five-letter word each day and six tries at it, and the leaderboard shows who got today's word and in how many tries. See [Monkeying Around](#monkeying-around). |
 | Options | Your own choices for news, times (server time or your own), the map, pop-ups and the website export. |
 
 In the game's own guild window:
@@ -106,13 +107,24 @@ Also:
 
 ### Polls
 
-Officers post polls from the Polls tab: a question, two to six answers, how long it stays open (a day to two weeks), whether members pick one answer or as many as they like, and whether everyone sees who voted for what or only the totals.
+Officers post polls from the Polls tab: a question, two to seven answers, how long it stays open (a day to two weeks), whether members pick one answer or as many as they like, and whether everyone sees who voted for what or only the totals.
 
 - **One vote each.** A main and its alts count once: vote from any of your characters, and the newest vote is the one that counts. You can change your vote or take it back until the poll closes.
 - **It closes by itself** at its closing time. Any officer can close it early (the results stay) or remove it. A closed poll stays readable for 30 days.
 - **Members without SDM can vote too.** The poll's author clicks **Announce in chat**: SDM says the question and its numbered answers in guild chat, and anyone can whisper the author `!vote 2` (or `!vote 1 3` where several answers are allowed). The whisper counts while the author is online; nothing is whispered back. **Results in chat** says how a poll stands or ended.
 - **Totals only** keeps the names off the screen. It isn't a secret ballot: votes travel between addons like everything else SDM shares.
 - Polls need SDM 0.5.6 or newer. Members on an older version don't see them, and aren't counted in "members have polls".
+- A poll with seven answers needs SDM 0.5.9 or newer. Members on 0.5.6 to 0.5.8 don't see that poll (the others still work for them), and can vote in it by whisper.
+
+### Monkeying Around
+
+Mini-games for the guild, with a leaderboard. More will come; the first is **Daily Word**.
+
+- **The same word for everyone.** Each day the whole guild gets the same five-letter word. It changes at the realm's midnight.
+- **Six tries.** Type five letters and press Enter (or **Guess**). Each letter's tile is coloured: green when it's in the right place, gold when it's in the word but somewhere else, grey when it isn't in the word. The alphabet under the board keeps track of what you've learned. Any five letters count as a try.
+- **One go a day.** Your characters on the same account share the day's game, so an alt doesn't get a second go.
+- **The leaderboard** shows who got today's word and in how many tries: fewest tries first, and of two with the same, whoever got it first. A main and its alts are one line.
+- Needs SDM 0.5.9 or newer. `/sdm games` opens the tab.
 
 ### Monkey Coins
 
@@ -147,7 +159,7 @@ TBD feature that will be 100000% optional, and mainly used by Bezine to sync in-
 
 ## Commands
 
-`/sdm`, `/sdm news | board | roster | events | polls | crafters | monkeys | coins | options`, `/sdm scout`,
+`/sdm`, `/sdm news | board | roster | events | polls | crafters | monkeys | coins | games | options`, `/sdm scout`,
 `/sdm welcome`, `/sdm sync`, `/sdm status`, `/sdm update` (your version and the download link), `/sdm scan` (with a profession window open: read its recipes again and say what was found), `/sdm blocked` (what the game stopped and blamed on SDM), `/sdm debug`.
 
 ## License

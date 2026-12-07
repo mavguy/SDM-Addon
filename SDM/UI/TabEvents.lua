@@ -38,9 +38,9 @@ local function EditEvent(item)
                 -- the same click takes it out of the game's calendar
                 local result, title = ns.Calendar.Remove(item)
                 if result == "cancelled" then
-                    ns.Print("Removed in SDM. The game only lets ranks with the guild-event permission delete calendar events, so its calendar copy is now titled \"%s\".", title)
+                    ns.Print("Removed. Your rank can't delete calendar events, so its calendar copy is now titled \"%s\".", title)
                 elseif not result then
-                    ns.Print("Removed in SDM. Its copy in the game's calendar is still there: only its creator, or a rank with the guild-event permission, can change it.")
+                    ns.Print("Removed. Its copy is still in the game's calendar: only its creator, or a rank that may delete calendar events, can change that.")
                 end
                 return Events.Remove(item.key)
             end,
@@ -250,7 +250,7 @@ local function Build(panel)
 end
 
 local function Refresh(panel)
-    panel.hint:SetText(("Raids, dungeons and guild events. Times are %s."):format(ns.TimeZoneLabel()))
+    panel.hint:SetText(("Times are %s."):format(ns.TimeZoneLabel()))
     local all = Events.All()
     panel.list:SetItems(all, true)
     panel.new:SetShown(ns.IsMemberPlus())
@@ -305,7 +305,7 @@ local function Refresh(panel)
         end
     end
     if Events.InCalendar(selected) then
-        lines[#lines + 1] = ns.Paint("muted", "Also in the game's calendar: answers there and here stay the same.")
+        lines[#lines + 1] = ns.Paint("muted", "Also in the game's calendar.")
     end
     if #(gig.ad or {}) > 0 then
         local present = {}

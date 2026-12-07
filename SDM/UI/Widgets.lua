@@ -683,6 +683,18 @@ end
 
 -- Dialogs ----------------------------------------------------------------------------------------------
 
+-- Shows one of SDM's pop-ups in front of the others. The game brings a
+-- window forward when it is clicked, not when it is shown: a pop-up opened
+-- from a click in another one (Invite on Run scout) would come up underneath
+-- it, and so could one that opens by itself over a card clicked earlier. The
+-- game raises its own pop-ups the same way as they open.
+function UI.Present(frame)
+    frame:Show()
+    if frame.Raise then
+        frame:Raise()
+    end
+end
+
 -- A small editor window. fields = { { key, label, kind = "text" | "multi" |
 -- "number" | "choice" | "check" | "date" | "time", default, options, max,
 -- width, height, hint } }. A date is { year, month, day }; a time { hour
@@ -947,7 +959,7 @@ function UI.Dialog(title, fields, onAccept, options)
             dialog:Hide()
         end
     end)
-    dialog:Show()
+    UI.Present(dialog)
     return dialog
 end
 
@@ -1133,12 +1145,21 @@ function UI.NameBox(parent, width, source, onPick)
     return box
 end
 
--- Text to select and copy (Ctrl+C), that typing can't change: a link.
+-- Text to select and copy (Ctrl+C), that typing can't change: a link. How to
+-- copy it is its tooltip (UI.COPY_TIP), not a line beside it.
+UI.COPY_TIP = "Click, then Ctrl+C to copy."
+
 function UI.CopyBox(parent, width, text)
     local box = UI.Input(parent, width or 220)
     box.fixed = text
     box:SetText(text)
     box:SetCursorPosition(0)
+    box:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(UI.COPY_TIP, 0.72, 0.91, 0.36)
+        GameTooltip:Show()
+    end)
+    box:SetScript("OnLeave", GameTooltip_Hide)
     box:SetScript("OnTextChanged", function(self)
         if self:GetText() ~= self.fixed then
             self:SetText(self.fixed)

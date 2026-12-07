@@ -28,7 +28,7 @@ end
 local function EditWelcome()
     local kit = ns.Board.WelcomeKit()
     UI.Dialog("Welcome kit", {
-        { key = "text", label = "What new members see when they join (rules, tips, who to ask)", kind = "multi", width = 350, height = 140, max = ns.LIMITS.welcome, default = kit.text },
+        { key = "text", label = "What new members see when they join", kind = "multi", width = 350, height = 140, max = ns.LIMITS.welcome, default = kit.text },
     }, function(values)
         return ns.Board.SetWelcomeKit(values.text)
     end)
@@ -124,6 +124,21 @@ local function Build(panel)
                 UI.ShowMember(self.item.guid)
             end
         end)
+        -- what a click does, and what a "?" age means: in the tooltip
+        row:SetScript("OnEnter", function(self)
+            local item = self.item
+            if not item then
+                return
+            end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(item.name or ns.NameOf(item.guid), 1, 1, 1)
+            if not item.age then
+                GameTooltip:AddLine("Join date unknown.", 0.8, 0.8, 0.8)
+            end
+            GameTooltip:AddLine(item.age and "Click to open their Roster profile." or "Click to set it on their Roster profile.", 0.72, 0.91, 0.36)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", GameTooltip_Hide)
     end, function(row, item)
         row.name:SetText(ns.ColoredName(item.guid) .. (item.altOf and ns.Paint("dim", " (alt)") or ""))
         row.level:SetText(item.level or "?")
@@ -230,14 +245,14 @@ local function Refresh(panel)
             SortInitiates(list, panel.isort)
             panel.icolumns:Refresh()
             panel.initiates:SetItems(list, true)
-            panel.hint:SetText("Age is days in SDM (? = unknown: click the row to set it). Promote in the game's roster.")
+            panel.hint:SetText("")
             panel.new:Hide()
             panel.kit:Hide()
             panel.preview:Hide()
             return
         end
     end
-    panel.hint:SetText("Only officers see this tab. A post can also go to Guild News, where everyone sees it.")
+    panel.hint:SetText("Only officers see this tab.")
     local posts = ns.Board.Posts()
     panel.list:SetItems(posts, true)
     panel.new:SetShown(officer)
@@ -263,7 +278,7 @@ local function Refresh(panel)
     local post = selected.post
     detail.title:SetText(post.ti)
     local expires = (post.ex or 0) > 0 and (" · until " .. ns.When(post.ex)) or ""
-    local audience = selected.public and ns.Paint("acid", "In Guild News: everyone sees it") or "Officers only"
+    local audience = selected.public and ns.Paint("acid", "In Guild News") or "Officers only"
     detail.meta:SetText(("%s · %s%s\n%s"):format(ns.ColoredName(selected.author), ns.When(post.t), expires, audience))
     detail.text:SetText(post.b)
     detail.body:SetHeight(detail.title:GetStringHeight() + detail.text:GetStringHeight() + 40)

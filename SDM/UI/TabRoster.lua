@@ -128,7 +128,7 @@ local function MainButton()
     else
         local ok, err = ns.Profile.SetMain()
         if ok then
-            ns.Print("%s is set as your main. Now link its alts.", ns.ColoredName(me))
+            ns.Print("%s is set as your main.", ns.ColoredName(me))
         else
             ns.Print(err)
         end
@@ -145,7 +145,7 @@ end
 
 local function NoteDialog(guid)
     UI.Dialog(guid == ns.MyGUID() and "Your note" or ("Note for " .. ns.NameOf(guid)), {
-        { key = "note", label = ("Guild note, shown in the guild window too (up to %d characters)"):format(ns.Profile.NOTE_MAX), width = 330, max = ns.Profile.NOTE_MAX, default = ns.Profile.Note(guid) },
+        { key = "note", label = "Public guild note", width = 330, max = ns.Profile.NOTE_MAX, default = ns.Profile.Note(guid) },
     }, function(values)
         return ns.Profile.SetNote(guid, values.note)
     end)
@@ -286,11 +286,11 @@ local function Build(panel)
                 GameTooltip:AddLine("Set by " .. ns.NameOf(self.setBy), 0.8, 0.8, 0.8, true)
             end
             if self.canSet then
-                GameTooltip:AddLine("Click to change the date (officers only).", C.acid[1], C.acid[2], C.acid[3], true)
+                GameTooltip:AddLine("Click to change the date.", C.acid[1], C.acid[2], C.acid[3], true)
             end
         else
             GameTooltip:SetText("Join date", 1, 1, 1)
-            GameTooltip:AddLine("SDM didn't see this member join. Click to set the date they joined Sonic Death Monkey (officers only).", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine("Click to set the date they joined.", C.acid[1], C.acid[2], C.acid[3], true)
         end
         GameTooltip:Show()
     end)
@@ -396,7 +396,7 @@ function UI.SetJoinDate(guid)
     return UI.Dialog("Join date: " .. (member.n or "?"), {
         { key = "month", label = "Month", kind = "choice", options = months, default = clock.month, width = 130 },
         { key = "day", label = "Day", kind = "number", width = 50, max = 2, default = clock.day },
-        { key = "year", label = "Year", kind = "number", width = 60, max = 4, default = clock.year, hint = "The day they joined SDM" },
+        { key = "year", label = "Year", kind = "number", width = 60, max = 4, default = clock.year },
     }, function(values)
         local year, month, day = values.year, values.month, values.day
         if not year or year ~= math.floor(year) or year < ns.Recruit.FIRST_YEAR or year > 9999 then
@@ -487,7 +487,7 @@ local function ShowProfile(panel, guid)
     else
         p.spec:SetText(ns.Paint("muted", record and "Talents not shared yet" or (UI.MISSING .. " SDM Addon Missing: roster info only")))
     end
-    p.ilvl:SetText(record and record.il and record.il > 0 and ("Item level " .. record.il .. ns.Paint("muted", " · see Gear")) or "")
+    p.ilvl:SetText(record and record.il and record.il > 0 and ("Item level " .. record.il) or "")
 
     local profs = {}
     for _, prof in ipairs(record and record.pr or {}) do
@@ -497,7 +497,10 @@ local function ShowProfile(panel, guid)
     local note = ns.Profile.Note(guid)
     local notes = { ns.Paint("acid", "NOTES  ") .. (note or ns.Paint("dim", "none")) }
     if record and record.t and record.t > 0 then
-        notes[#notes + 1] = ns.Paint("dim", ("Shared %s ago%s"):format(ns.Ago(record.t), record.av and record.av > 0 and (" · SDM " .. Lib.VersionString(record.av)) or ""))
+        -- which SDM they run is the officers' to know (who needs an update):
+        -- no version numbers in front of members
+        local version = ns.IsOfficer() and record.av and record.av > 0 and (" · SDM " .. Lib.VersionString(record.av)) or ""
+        notes[#notes + 1] = ns.Paint("dim", ("Shared %s ago%s"):format(ns.Ago(record.t), version))
     end
     p.notes:SetText(table.concat(notes, "\n"))
     if p.view == "gear" then

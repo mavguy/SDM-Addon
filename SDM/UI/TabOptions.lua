@@ -35,6 +35,7 @@ local function Build(panel)
         ns.Sync.SendHello(true)
         ns.F.Sync.SendHello(true)
         ns.P.Sync.SendHello(true)
+        ns.G.Sync.SendHello(true)
         ns.Print("Asked the guild for anything you're missing.")
     end)
     sync:SetPoint("RIGHT", site, "LEFT", -12, 0)
@@ -122,7 +123,7 @@ local function Build(panel)
     end, function(value)
         settings.news.sound = value
     end)
-    Check("No pop-ups in dungeons and raids (a chat line instead)", function()
+    Check("No pop-ups in dungeons and raids", function()
         return settings.news.quietInstances
     end, function(value)
         settings.news.quietInstances = value
@@ -136,7 +137,6 @@ local function Build(panel)
         settings.timeMode = value
         UI.Refresh()
     end)
-    Note("Events, the board and Monkey Coins show times on a 12-hour clock in this time.")
     y = y - 8
 
     Section(ns.Map.available and "Map" or "Map (off: HereBeDragons didn't load)")
@@ -168,7 +168,7 @@ local function Build(panel)
     end, function(value)
         settings.scout = value
     end)
-    Check("Pop-ups for officers-only posts on the Officer Board (officers)", function()
+    Check("Pop-ups for officers-only posts (officers)", function()
         return settings.board.popups
     end, function(value)
         settings.board.popups = value

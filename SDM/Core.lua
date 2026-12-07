@@ -52,6 +52,20 @@ Lib.Attach(P, {
     savedVariable = "SDMPollsDB",
 })
 
+-- Mini-game results travel on a fourth channel (Games.lua), new in 0.5.9: an
+-- older SDM doesn't listen on it, and a result never resends anything else.
+local G = { ADDON_NAME = ADDON_NAME }
+ns.G = G
+Lib.Attach(G, {
+    title = "SDM Games",
+    tag = "SDMGames",
+    prefix = "SDMGames",
+    trialPrefix = "SDMGamesDev",
+    trial = false,
+    protocol = "1",
+    savedVariable = "SDMGamesDB",
+})
+
 ns.WEBSITE = "https://www.sdmguild.com"
 ns.MEDIA = "Interface\\AddOns\\SDM\\Media\\"
 ns.DAY = 86400
@@ -378,6 +392,7 @@ local STATE = {
     pollAnnounced = {}, -- [character GUID] = the poll it last announced in guild chat (whispered votes go there)
     blocked = {},     -- actions the game stopped and blamed on SDM, newest first (Blocked.lua)
     refused = nil,    -- { build, invite, note }: what this game build refuses SDM's own calls
+    daily = {},       -- [game] = { d, g, won, by }: this account's go at today's game (Games.lua)
 }
 
 function ns.LoadSettings()
@@ -902,7 +917,7 @@ function ns.InviteToGuild(name)
             return false -- it raised an error: nothing to type instead
         end
     end
-    ns.Blocked.OfferLine("/ginvite " .. name, "Invite " .. name, "The game only takes a guild invite you type yourself.")
+    ns.Blocked.OfferLine("/ginvite " .. name, "Invite " .. name, "The game only takes a guild invite you type yourself:")
     return false
 end
 
