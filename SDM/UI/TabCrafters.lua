@@ -54,7 +54,6 @@ local function Build(panel)
         return panel.prof
     end, function(value)
         panel.prof = value
-        panel.selected = nil
         UI.Refresh()
     end)
     panel.profButton:SetPoint("LEFT", panel.search, "RIGHT", 10, 0)
@@ -63,7 +62,6 @@ local function Build(panel)
         return panel.quality
     end, function(value)
         panel.quality = value
-        panel.selected = nil
         UI.Refresh()
     end)
     panel.qualityButton:SetPoint("LEFT", panel.profButton, "RIGHT", 6, 0)
@@ -261,8 +259,13 @@ local function Refresh(panel)
     local text = panel.search:GetText() or ""
     local skillLine = panel.prof ~= 0 and panel.prof or nil
     local quality = panel.quality ~= 0 and panel.quality or nil
-    local items = ns.Crafters.Search(text, skillLine, 400, { usable = panel.usable, quality = quality, sort = panel.sort })
-    if strtrim(text) ~= "" then
+    local keep = panel.lastText == text and panel.lastSkill == skillLine and panel.lastQuality == quality and panel.lastUsable == panel.usable
+    panel.lastText, panel.lastSkill, panel.lastQuality, panel.lastUsable = text, skillLine, quality, panel.usable
+    local ready = ns.Crafters.Prepare()
+    local items = ready and ns.Crafters.Search(text, skillLine, nil, { usable = panel.usable, quality = quality, sort = panel.sort }) or {}
+    if not ready then
+        panel.list.emptyMessage = "Loading recipes..."
+    elseif strtrim(text) ~= "" then
         panel.list.emptyMessage = "No recipe matches that."
     elseif quality then
         panel.list.emptyMessage = ("No %s items here%s."):format(QUALITY_NAME[quality], panel.usable and " that this character can use" or "")
@@ -271,12 +274,18 @@ local function Refresh(panel)
     else
         panel.list.emptyMessage = skillLine and "Nobody has shared this profession's recipes yet." or "No recipes shared yet."
     end
-    panel.list:SetItems(items, true)
+    local d, selected = panel.detail
+    if panel.selected and ready then
+        for _, item in ipairs(items) do
+            if item.recipeID == panel.selected.recipeID then
+                selected = item
+                break
+            end
+        end
+    end
+    if ready then panel.selected = selected end
+    panel.list:SetItems(items, keep)
 
-    local d = panel.detail
-    -- the picked recipe as it is now (the list is rebuilt when records change)
-    local selected = panel.selected and ns.Crafters.Index()[panel.selected.recipeID]
-    panel.selected = selected
     if selected and selected.recipeID then
         d.title:SetText(Colored(selected))
         local parts = { selected.prof or "" }
@@ -290,7 +299,7 @@ local function Refresh(panel)
         d.sub:SetText(table.concat(parts, " · "))
         ShowMaterials(d, materials)
         d.list:SetItems(ns.Crafters.CraftersOf(selected))
-    elseif skillLine then
+    elseif ready and skillLine and strtrim(text) == "" and not quality and not panel.usable then
         -- no recipe picked: who has this profession, by skill
         local crafters = {}
         for _, entry in ipairs(ns.Crafters.WithProfession(skillLine)) do

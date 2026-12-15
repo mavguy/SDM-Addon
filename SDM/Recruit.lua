@@ -5,7 +5,7 @@
 --   invites are noted (who invited whom, and where they met) in the
 --     inviter's record, whatever way they invited (button, menu, /ginvite);
 --   joins and departures come from chat and the guild event log;
---   the Fresh Monkey Board, recruiter stats, the welcome kit, and the 5
+--   the Fresh Monkey Board, recruiter stats, and the 5
 --   Monkey Coins an inviter earns when a recruit stays a week.
 local _, ns = ...
 local Lib = LibGuildSync
@@ -162,6 +162,7 @@ end)
 local logInvites = {}  -- [key] = { by = name, t }
 
 function Recruit.ReadLog()
+    if not ns.ActiveGuild() then return end
     if not GetNumGuildEvents or not GetGuildEventInfo then
         return
     end
@@ -194,7 +195,7 @@ end
 
 local logAsked = -LOG_INTERVAL
 function Recruit.AskLog()
-    if QueryGuildEventLog and GetTime() - logAsked > 60 then
+    if ns.ActiveGuild() and QueryGuildEventLog and GetTime() - logAsked > 60 then
         logAsked = GetTime()
         ns.Try(QueryGuildEventLog)
     end
@@ -206,6 +207,7 @@ end)
 -- Who invited each recruit: the guild log first, then the invites members'
 -- addons noted. Also finds each recruit's GUID and level at joining.
 function Recruit.ResolveInviters()
+    if not ns.ActiveGuild() then return end
     local records = ns.Records()
     local members = ns.Members()
     -- the invites members' addons noted, by the invited name: built once per
@@ -781,33 +783,12 @@ function Recruit.CheckAwards()
     end
 end
 
--- The welcome kit ------------------------------------------------------------------------------------------
-
-function Recruit.MyJoin()
-    local name = ns.playerName
-    local key = name and Key(name)
-    return key and ns.state.joins[key]
-end
-
-function Recruit.CheckWelcome()
-    local me = ns.playerGUID
-    if not me or ns.state.welcomed[me] then
-        return
-    end
-    local join = Recruit.MyJoin()
-    ns.state.welcomed[me] = Lib.Now()
-    if join and join.j > Lib.Now() - FRESH_DAYS * ns.DAY and ns.UI and ns.UI.ShowWelcome then
-        ns.UI.ShowWelcome(join)
-    end
-end
-
 -- Starting ----------------------------------------------------------------------------------------------------
 
 ns.On("Ready", function()
     C_Timer.After(90, Recruit.PublishJoinDates)
     HookInvites()
     Recruit.AskLog()
-    C_Timer.After(20, Recruit.CheckWelcome)
     C_Timer.After(60, Recruit.CheckAwards)
     C_Timer.NewTicker(LOG_INTERVAL, Recruit.AskLog)
     C_Timer.NewTicker(1800, Recruit.CheckAwards)

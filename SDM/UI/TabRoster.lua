@@ -19,30 +19,14 @@ local function ClassName(class)
     return class and (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class] or (class:sub(1, 1) .. class:sub(2):lower())) or "?"
 end
 
--- Every member, with what the columns show.
-local function Rows()
-    local list = {}
-    local records = ns.Records()
-    for guid, member in pairs(ns.Members()) do
-        local record = records[guid]
-        local main = ns.MainOf(guid)
-        list[#list + 1] = {
-            guid = guid, member = member, record = record,
-            hasAddon = record ~= nil and (record.t or 0) > 0,
-            alt = main ~= guid,
-            spec = ns.Profile.SpecName(record, member.c),
-            age = ns.Recruit.AgeDays(guid),
-        }
-    end
-    return list
-end
-
+-- Filter cheap fields before looking up a member's main, spec and join date.
 local function Filtered(panel)
-    local filter = panel.filter
+    local filter, records = panel.filter, ns.Records()
     local text = strtrim(panel.searchText or ""):lower()
     local list = {}
-    for _, row in ipairs(Rows()) do
-        local member = row.member
+    for guid, member in pairs(ns.Members()) do
+        local record = records[guid]
+        local hasAddon = record ~= nil and (record.t or 0) > 0
         local keep = true
         if filter.online and not member.on then
             keep = false
@@ -50,14 +34,18 @@ local function Filtered(panel)
             keep = false
         elseif filter.class ~= "" and member.c ~= filter.class then
             keep = false
-        elseif filter.addon == "with" and not row.hasAddon or filter.addon == "without" and row.hasAddon
-            or filter.addon == "old" and not ns.Update.IsBehind(row.guid) then
+        elseif filter.addon == "with" and not hasAddon or filter.addon == "without" and hasAddon
+            or filter.addon == "old" and not ns.Update.IsBehind(guid) then
             keep = false
         elseif text ~= "" and not ((member.n or ""):lower():find(text, 1, true) or (member.nt or ""):lower():find(text, 1, true)) then
             keep = false
         end
         if keep then
-            list[#list + 1] = row
+            list[#list + 1] = {
+                guid = guid, member = member, record = record, hasAddon = hasAddon,
+                alt = ns.MainOf(guid) ~= guid, spec = ns.Profile.SpecName(record, member.c),
+                age = ns.Recruit.AgeDays(guid),
+            }
         end
     end
     local sort = panel.sort
@@ -73,8 +61,9 @@ local function Filtered(panel)
         end
         return (row.member.n or ""):lower()
     end
+    for _, row in ipairs(list) do row.sortValue = Value(row) end
     table.sort(list, function(a, b)
-        local va, vb = Value(a), Value(b)
+        local va, vb = a.sortValue, b.sortValue
         if va ~= vb then
             if sort.desc then
                 return va > vb
@@ -559,13 +548,7 @@ local function Refresh(panel)
 end
 
 function UI.ShowMember(guid)
-    UI.Show("roster")
-    for _, tab in ipairs(UI.tabs) do
-        if tab.id == "roster" and tab.panel then
-            tab.panel.selected = guid
-        end
-    end
-    UI.Refresh()
+    UI.Show("roster", guid)
 end
 
 UI.RegisterTab("roster", "Roster", Build, Refresh)

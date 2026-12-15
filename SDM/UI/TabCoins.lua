@@ -42,7 +42,7 @@ local function Standings(panel)
     local filter, sort = panel.filter, panel.sort
     local text = strtrim(panel.searchText or ""):lower()
     local list = {}
-    for _, item in ipairs(Coins.Standings()) do
+    for _, item in ipairs(Coins.StandingRows()) do
         local member = ns.Members()[item.main]
         item.rank = member and member.ri or 99
         item.rankName = member and member.rk or (item.gone and "Left the guild" or "")
@@ -51,7 +51,7 @@ local function Standings(panel)
             keep = false
         elseif filter.rank ~= -1 and item.rank ~= filter.rank then
             keep = false
-        elseif text ~= "" and not ns.NameOf(item.main):lower():find(text, 1, true) then
+        elseif text ~= "" and not item.name:lower():find(text, 1, true) then
             keep = false
         end
         if keep then
@@ -60,21 +60,22 @@ local function Standings(panel)
     end
     local function Value(item)
         if sort.key == "name" then
-            return ns.NameOf(item.main):lower()
+            return item.name:lower()
         elseif sort.key == "rank" then
             return item.rank
         end
         return item.coins
     end
+    for _, item in ipairs(list) do item.sortValue = Value(item) end
     table.sort(list, function(a, b)
-        local va, vb = Value(a), Value(b)
+        local va, vb = a.sortValue, b.sortValue
         if va ~= vb then
             if sort.desc then
                 return va > vb
             end
             return va < vb
         end
-        return ns.NameOf(a.main) < ns.NameOf(b.main)
+        return a.name < b.name
     end)
     return list
 end

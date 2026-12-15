@@ -343,7 +343,7 @@ function ns.OnGameEvent(event, handler)
     table.insert(gameHandlers[event], handler)
 end
 eventFrame:SetScript("OnEvent", function(_, event, ...)
-    if ns.outside then
+    if ns.outside ~= false then
         return
     end
     for _, handler in ipairs(gameHandlers[event] or {}) do
@@ -380,7 +380,8 @@ local STATE = {
     departures = {},  -- [lower name] = time
     seenEpics = {},   -- [character GUID] = { [itemID] = true }
     kills = {},       -- [character GUID] = { [encounterID] = time }
-    welcomed = {},    -- [character GUID] = time
+    eventSequence = {}, -- last event ID issued, by creator
+    calendarIDs = {},  -- game event IDs for known SDM copies
     calSync = {},     -- [Event key] = { cal, sdm }: our answer last seen in the calendar and SDM
     characters = {},  -- [GUID] = name: this account's characters that have run SDM
     lastRole = {},    -- [character GUID] = the role last signed up as (1-3)
@@ -389,6 +390,7 @@ local STATE = {
     newestSeen = nil, -- the newest SDM version seen in the guild, while it is newer than this one
     recipeItems = {}, -- [recipe ID] = item it makes (0: none), for item tooltips
     lastRun = nil,    -- the last group's unguilded players, for /sdm scout
+    pollSequence = {}, -- last poll ID by author
     pollAnnounced = {}, -- [character GUID] = the poll it last announced in guild chat (whispered votes go there)
     blocked = {},     -- actions the game stopped and blamed on SDM, newest first (Blocked.lua)
     refused = nil,    -- { build, invite, note }: what this game build refuses SDM's own calls
@@ -400,6 +402,7 @@ function ns.LoadSettings()
     SDMState = type(SDMState) == "table" and SDMState or {}
     ns.settings = ns.CopyDefaults(SDMSettings, DEFAULTS)
     ns.state = ns.CopyDefaults(SDMState, STATE)
+    ns.state.welcomed = nil -- retired in 0.5.10
     -- 0.2.0 changed some defaults: dings as a chat line, epics in the feed
     -- only, deaths not shared unless chosen
     if (ns.settings.version or 1) < 2 then
@@ -408,6 +411,39 @@ function ns.LoadSettings()
         ns.settings.news.share.death = false
     end
     ns.settings.version = 2
+end
+
+-- Session-only timings. Never collect names, contents or chat.
+local Perf = { enabled = false, samples = {} }
+ns.Perf = Perf
+
+function Perf.Start()
+    if Perf.enabled then
+        return debugprofilestop and debugprofilestop() or GetTime() * 1000
+    end
+end
+
+function Perf.Finish(label, start)
+    if not start or not Perf.enabled then return end
+    local elapsed = math.max(0, Perf.Start() - start)
+    local sample = Perf.samples[label] or { calls = 0, total = 0, worst = 0 }
+    sample.calls = sample.calls + 1
+    sample.total = sample.total + elapsed
+    sample.worst = math.max(sample.worst, elapsed)
+    Perf.samples[label] = sample
+end
+
+function Perf.Command(action)
+    if action == "on" or action == "reset" then wipe(Perf.samples) end
+    if action == "on" or action == "off" then Perf.enabled = action == "on" end
+    ns.Print("Performance %s. /sdm perf on | off | reset", Perf.enabled and "on" or "off")
+    local names = {}
+    for name in pairs(Perf.samples) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local s = Perf.samples[name]
+        ns.Print("%s · %d calls · %.2f ms avg · %.2f ms worst", name, s.calls, s.total / s.calls, s.worst)
+    end
 end
 
 -- Members and records --------------------------------------------------------------

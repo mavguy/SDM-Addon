@@ -131,9 +131,6 @@ local function Build()
     content:SetPoint("BOTTOMRIGHT", -12, 10)
     frame.content = content
 
-    frame:SetScript("OnShow", function()
-        UI.Refresh()
-    end)
     frame:Hide()
 end
 
@@ -143,7 +140,7 @@ function UI.Hide()
     end
 end
 
-function UI.Show(id)
+function UI.Show(id, selected)
     -- only for characters in the guild (Main.lua)
     if ns.outside ~= false then
         return
@@ -167,6 +164,7 @@ function UI.Show(id)
         tab.panel:SetAllPoints()
         tab.build(tab.panel)
     end
+    if selected ~= nil and tab.id == id then tab.panel.selected = selected end
     tab.panel:Show()
     current = tab
     frame:Show()
@@ -193,6 +191,7 @@ function UI.Refresh()
     if not frame or not frame:IsShown() then
         return
     end
+    local started = ns.Perf.Start()
     local members, online, withAddon = 0, 0, 0
     local records = ns.Records()
     for guid, member in pairs(ns.Members()) do
@@ -223,6 +222,7 @@ function UI.Refresh()
     end
     if current and current.refresh and current.panel then
         LibGuildSync.SafeCall(current.refresh, current.panel)
+        if started then ns.Perf.Finish("Tab " .. current.id, started) end
     end
 end
 
@@ -238,3 +238,6 @@ ns.On("RecruitsChanged", RefreshSoon)
 ns.On("ItemsLoaded", RefreshSoon)
 ns.On("PollsChanged", RefreshSoon)
 ns.On("GamesChanged", RefreshSoon)
+ns.On("RecipesReady", function()
+    if current and current.id == "crafters" then RefreshSoon() end
+end)

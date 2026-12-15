@@ -306,29 +306,34 @@ function Coins.Balance(guid)
     return Coins.Build().balances[ns.MainOf(guid)] or 0
 end
 
--- Mains among the Members+, by balance: { { main, coins } } highest first.
--- Alts (linked, or in an alt rank) are left out; their coins count for their main.
-function Coins.Standings()
-    local ledger = Coins.Build()
+-- Build rows once. The tab applies its own filters and ordering.
+function Coins.StandingRows()
+    local ledger, members = Coins.Build(), ns.Members()
     local list, seen = {}, {}
-    for guid in pairs(ns.Members()) do
+    for guid in pairs(members) do
         local main = ns.MainOf(guid)
-        if not seen[main] and ns.Members()[main] and ns.IsMain(main) and ns.IsMemberPlus(main) then
+        if not seen[main] and members[main] and ns.IsMain(main) and ns.IsMemberPlus(main) then
             seen[main] = true
-            list[#list + 1] = { main = main, coins = ledger.balances[main] or 0 }
+            list[#list + 1] = { main = main, name = ns.NameOf(main), coins = ledger.balances[main] or 0 }
         end
     end
     for main, coins in pairs(ledger.balances) do
-        if not seen[main] and not ns.Members()[main] then
+        if not seen[main] and not members[main] then
             seen[main] = true
-            list[#list + 1] = { main = main, coins = coins, gone = true }
+            list[#list + 1] = { main = main, name = ns.NameOf(main), coins = coins, gone = true }
         end
     end
+    return list
+end
+
+-- Members+ mains by balance, highest first. Linked alts count for their main.
+function Coins.Standings()
+    local list = Coins.StandingRows()
     table.sort(list, function(a, b)
         if a.coins ~= b.coins then
             return a.coins > b.coins
         end
-        return ns.NameOf(a.main) < ns.NameOf(b.main)
+        return a.name < b.name
     end)
     return list
 end

@@ -35,7 +35,7 @@ end
 
 -- Is the game's calendar there? Forever's servers may switch it off.
 function Calendar.On()
-    if not C_Calendar or not C_Calendar.AddEvent then
+    if ns.outside or not C_Calendar or not C_Calendar.AddEvent then
         return false
     end
     local rule = Enum and Enum.GameRule and Enum.GameRule.IngameCalendarDisabled
@@ -121,20 +121,53 @@ end
 -- The calendar event of an SDM event: { event, offset, day, index } or nil.
 -- key: the event's key, for one of our own whose copy lags behind an edit
 -- (state.calCopy remembers what the copy still says).
+local function EventID(event)
+    local id = Plain(event.eventID)
+    if (type(id) == "number" and id > 0) or (type(id) == "string" and id ~= "" and id ~= "0") then
+        return tostring(id)
+    end
+end
+
+local function SameCreator(event, creator)
+    local owner = Plain(event.creatorGUID) or Plain(event.creator) or Plain(event.inviter)
+    if not creator or not owner or owner == "" then return true end
+    if type(owner) ~= "string" then return false end
+    if owner == creator then return true end
+    if owner:match("^Player%-") then return false end
+    -- Forever can give First-Last. Never reduce a mismatched surname to
+    -- just a first name when checking a destructive calendar operation.
+    local full = strtrim(owner):lower()
+    local name = ns.NameOf(creator):lower()
+    if full == name or full:gsub("%-", " ") == name then return true end
+    if full:find(" ", 1, true) then return full:match("^([^%-]+)") == name end
+    return not full:find("-", 1, true) and ns.FindMember(full) == creator
+end
+
+-- Never guess between calendar rows. Keep a known copy's ID across edits.
 function Calendar.Find(gig, key)
     local known = key and ns.state.calCopy[key]
     local title = known and known.ti or Calendar.Short(gig.ti)
     local when = known and known.at or gig.at
-    local found
+    local creator = key and key:match("^(.+):%d+$")
+    local expected = key and ns.state.calendarIDs[key]
+    local found, ambiguous
     ForEachEvent(function(event, offset, day, index)
         if GUILD_TYPES[Plain(event.calendarType) or ""] and Plain(event.title) == title then
             local at = Calendar.EventTime(event)
-            if at and math.abs(at - when) <= 120 then
-                found = { event = event, offset = offset, day = day, index = index }
-                return true
+            if at and math.floor(at / 60) == math.floor(when / 60) then
+                local id = EventID(event)
+                if (not expected or id == expected) and SameCreator(event, creator) then
+                    if found then
+                        ambiguous = true
+                        return true
+                    end
+                    found = { event = event, offset = offset, day = day, index = index, id = id }
+                end
             end
         end
     end)
+    if ambiguous or (expected and not found) then return nil, "Check calendar." end
+    if key and found and found.id then ns.state.calendarIDs[key] = found.id end
     return found
 end
 
@@ -229,7 +262,9 @@ function Calendar.Ensure(item)
     if item.creator ~= ns.MyGUID() then
         return false, "Only the event's creator can put it in the calendar."
     end
-    if Calendar.Find(item.gig) then
+    local found, issue = Calendar.Find(item.gig, item.key)
+    if issue then return false, issue end
+    if found then
         Calendar.Note(item.gig)
         return true
     end
@@ -241,7 +276,11 @@ end
 -- The game's calendar only takes changes to the event it has loaded
 -- (C_Calendar.OpenEvent, which answers a moment later), so the copy is loaded
 -- when the Edit window opens and changed when Save or Remove is clicked.
-Calendar.editing = nil -- { key, title, at }: the copy being loaded for the Edit window
+local reading, lastRead = nil, {}
+Calendar.editing = nil -- snapshot of the calendar copy requested by Edit
+local function Snapshot(item, found)
+    return { key = item.key, id = found.id, title = Plain(found.event.title), eventAt = Calendar.EventTime(found.event), at = GetTime() }
+end
 
 function Calendar.Preload(item)
     Calendar.editing = nil
@@ -254,7 +293,8 @@ function Calendar.Preload(item)
     end
     -- what the copy says now, to tell it apart once loaded and to find it
     -- again if this edit doesn't reach it
-    Calendar.editing = { key = item.key, title = Plain(found.event.title), eventAt = Calendar.EventTime(found.event), at = GetTime() }
+    reading = nil
+    Calendar.editing = Snapshot(item, found)
     ns.Try(C_Calendar.OpenEvent, found.offset, found.day, found.index)
     return true
 end
@@ -267,8 +307,8 @@ function Calendar.DoneEditing()
 end
 
 -- Is the copy of this event loaded and ours to change?
-local function Loaded(item)
-    local editing = Calendar.editing
+local function Loaded(item, requested)
+    local editing = requested or Calendar.editing
     if not editing or editing.key ~= item.key or not C_Calendar.GetEventInfo then
         return false
     end
@@ -276,7 +316,38 @@ local function Loaded(item)
     if type(info) ~= "table" or Plain(info.title) ~= editing.title then
         return false
     end
-    return not C_Calendar.EventCanEdit or Plain(ns.Try(C_Calendar.EventCanEdit)) ~= false
+    local found = Calendar.Find({ ti = editing.title, at = editing.eventAt }, item.key)
+    if not found or (editing.id and found.id ~= editing.id) or not SameCreator(info, item.creator) then
+        return false
+    end
+    local id = EventID(info)
+    if id and found.id and id ~= found.id then return false end
+    local start = Plain(info.startTime) or Plain(info.time)
+    local identified = id and id == found.id
+    if not identified and (type(start) ~= "table" or not Plain(start.hour) or not Plain(start.minute)) then return false end
+    if type(start) == "table" then
+        local expected = date("!*t", editing.eventAt + ns.ServerOffset())
+        for field, value in pairs({ year = expected.year, month = expected.month, monthDay = expected.day,
+                hour = expected.hour, minute = expected.min }) do
+            local actual = Plain(start[field])
+            if actual and actual ~= value then return false end
+        end
+    end
+    if not identified and (not Plain(start.year) or not Plain(start.month) or not Plain(start.monthDay)) then
+        -- Some clients only expose the clock in GetEventInfo. A second
+        -- same-title, same-time run on another day is then indistinguishable.
+        local matches = 0
+        ForEachEvent(function(event)
+            local clock = Plain(event.startTime)
+            if Plain(event.title) == editing.title and type(clock) == "table"
+                    and Plain(clock.hour) == Plain(start.hour) and Plain(clock.minute) == Plain(start.minute) then
+                matches = matches + 1
+                return matches > 1
+            end
+        end)
+        if matches ~= 1 then return false end
+    end
+    return requested ~= nil or not C_Calendar.EventCanEdit or Plain(ns.Try(C_Calendar.EventCanEdit)) == true
 end
 
 -- Changes the calendar's copy of an edited event to its new fields (in the
@@ -323,24 +394,32 @@ end
 -- "removed", "cancelled" and the copy's new title (retitled "Cancelled: ...":
 -- this rank can't delete calendar events), "none" (no copy there), or nil (it
 -- couldn't be changed).
-function Calendar.Remove(item)
-    if not Calendar.On() or not ns.Events.InCalendar(item) then
+function Calendar.Remove(item, hadCopy)
+    if not Calendar.On() or not (hadCopy or ns.Events.InCalendar(item)) then
         Calendar.DoneEditing()
         return "none"
     end
-    local found = not InCombatLockdown() and Calendar.Find(item.gig, item.key)
-    ns.state.calCopy[item.key] = nil
+    local found
+    if not InCombatLockdown() then found = Calendar.Find(item.gig, item.key) end
     if not found then
         Calendar.DoneEditing()
-        return (not InCombatLockdown()) and "none" or nil
+        return nil
     end
     if Calendar.CanDelete() and C_Calendar.ContextMenuSelectEvent and C_Calendar.ContextMenuEventRemove then
+        if Calendar.editing and not Loaded(item) then
+            Calendar.DoneEditing()
+            return nil
+        end
         Calendar.DoneEditing()
-        local ok = pcall(function()
-            C_Calendar.ContextMenuSelectEvent(found.offset, found.day, found.index)
-            C_Calendar.ContextMenuEventRemove()
+        -- Closing the editor can reorder the day's rows.
+        found = Calendar.Find(item.gig, item.key)
+        if not found then return nil end
+        local ok, removed = pcall(function()
+            if C_Calendar.ContextMenuSelectEvent(found.offset, found.day, found.index) == false then return false end
+            if C_Calendar.ContextMenuEventCanRemove and C_Calendar.ContextMenuEventCanRemove() == false then return false end
+            return C_Calendar.ContextMenuEventRemove() ~= false
         end)
-        return ok and "removed" or nil
+        return ok and removed and "removed" or nil
     end
     -- our own copy, loaded for the Edit window: mark it cancelled
     local done
@@ -377,7 +456,7 @@ function Calendar.Answer(item, status)
     if InCombatLockdown() then
         return false
     end
-    local found = Calendar.Find(item.gig)
+    local found = Calendar.Find(item.gig, item.key)
     if not found then
         return false
     end
@@ -404,20 +483,20 @@ function Calendar.SyncMine()
     if not Calendar.On() then
         return
     end
-    local now = Lib.Now()
+    local now, answers, live = Lib.Now(), ns.Events.Mine(), {}
     for _, item in ipairs(ns.Events.All()) do
+        live[item.key] = true
         local gig = item.gig
         -- (not our own events: the calendar always shows their creator as confirmed)
         if not gig.cx and gig.at > now - 3 * 3600 and ns.Events.InCalendar(item) and item.creator ~= ns.MyGUID() then
-            local found = Calendar.Find(gig)
+            local found = Calendar.Find(gig, item.key)
             if found then
                 -- SDM has no "can't" any more: declining there takes the SDM sign-up back
                 local cal = Calendar.StatusOf(found.event.inviteStatus)
                 if cal == "no" then
                     cal = nil
                 end
-                local lineup = ns.Events.Lineup(item)
-                local mine = lineup.mine
+                local mine = answers[item.key]
                 local sdm = mine and STATUS_NAME[mine.status] or nil
                 local last = ns.state.calSync[item.key]
                 if cal ~= (last and last.cal) and cal ~= sdm then
@@ -433,9 +512,9 @@ function Calendar.SyncMine()
             end
         end
     end
-    for _, kept in ipairs({ ns.state.calSync, ns.state.calCopy }) do
+    for _, kept in ipairs({ ns.state.calSync, ns.state.calCopy, ns.state.calendarIDs }) do
         for key in pairs(kept) do
-            if not ns.Events.Find(key) then
+            if not live[key] then
                 kept[key] = nil
             end
         end
@@ -443,13 +522,11 @@ function Calendar.SyncMine()
 end
 
 -- The creator's addon opens its own events and reads everyone's answers.
-local reading, lastRead = nil, {}
-
 local function ReadOpenEvent()
-    local item = reading and ns.Events.Find(reading)
+    local requested = reading
+    local item = requested and ns.Events.Find(requested.key)
     reading = nil
-    if not item or not C_Calendar.GetNumInvites or not C_Calendar.EventGetInvite then
-        ns.Try(C_Calendar.CloseEvent)
+    if not item or not Loaded(item, requested) or not C_Calendar.GetNumInvites or not C_Calendar.EventGetInvite then
         return
     end
     local answers = {}
@@ -489,14 +566,15 @@ function Calendar.ReadAnswers()
     for _, item in ipairs(ns.Events.All()) do
         if item.creator == ns.MyGUID() and ns.Events.InCalendar(item) and not item.gig.cx and item.gig.at > Lib.Now() - 3 * 3600
             and now - (lastRead[item.key] or -READ_EVERY) >= READ_EVERY then
-            local found = Calendar.Find(item.gig)
+            local found = Calendar.Find(item.gig, item.key)
             if found and C_Calendar.OpenEvent then
                 lastRead[item.key] = now
-                reading = item.key
+                local request = Snapshot(item, found)
+                reading = request
                 ns.Try(C_Calendar.OpenEvent, found.offset, found.day, found.index)
                 -- the answers come with CALENDAR_OPEN_EVENT; give up after a while
                 C_Timer.After(10, function()
-                    reading = nil
+                    if reading == request then reading = nil end
                 end)
                 return
             end
@@ -504,6 +582,10 @@ function Calendar.ReadAnswers()
     end
 end
 
+ns.On("LeftHome", function()
+    reading, Calendar.editing = nil, nil
+    wipe(lastRead)
+end)
 ns.OnGameEvent("CALENDAR_OPEN_EVENT", function()
     if reading then
         ReadOpenEvent()

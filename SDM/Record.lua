@@ -16,7 +16,7 @@
 --       because an older SDM passing a record on keeps news kinds it doesn't
 --       know but would drop a new field of a post.
 --   bp  board posts (officers) { { id, t, ex, pn, ti, b } }
---   wk  welcome kit (officers) { t, tx, dc }
+--   wk  legacy board field, retained only when relaying older profiles
 --   gg  Events { { id, t, at, kd, cx, T, H, D, ti, d, ad = { GUIDs } } }
 --   su  sign-ups { { g = gig key, r = role, s = status, t } }
 --   ri  invites sent { { nm, g, t, w } }
@@ -32,7 +32,7 @@
 --       the creator's addon, so members without SDM show up too)
 --
 -- Change kinds for Data.TouchOwn: P profile, R recipes, N news, B board,
--- W welcome kit, G Events, S sign-ups, I invites, J join dates, C calendar, L alt links
+-- G Events, S sign-ups, I invites, J join dates, C calendar, L alt links
 -- (officers' and the main's own), E officers' changes to Events. News, board, Events,
 -- sign-ups and invites are announced within seconds; the rest once things
 -- are quiet.
@@ -57,7 +57,7 @@ ns.ROLES = { "T", "H", "D" }          -- 1 tank, 2 healer, 3 DPS
 ns.STATUS = { yes = 1, maybe = 2, no = 3 }
 ns.EVENT_KINDS = { "Raid", "Dungeon", "Social", "PvP", "Other" }
 
-for _, kind in ipairs({ "N", "B", "W", "G", "S", "I", "E", "L" }) do
+for _, kind in ipairs({ "N", "B", "G", "S", "I", "E", "L" }) do
     ns.Sync.QUICK_KINDS[kind] = true
 end
 
@@ -129,7 +129,7 @@ function Pack.WriteRecord(writer, guid, record)
         end
     end)
 
-    Section(w, function(s) -- board posts and welcome kit
+    Section(w, function(s) -- board posts and optional legacy data
         local list = record.bp or {}
         s:UInt(#list)
         for _, post in ipairs(list) do
@@ -723,7 +723,7 @@ function Data.NewOwnRecord()
     return { t = 0, pr = {}, nw = {}, bp = {}, gg = {}, su = {}, ri = {} }
 end
 
-local CARRIED = { "mn", "bi", "pt", "wk" }
+local CARRIED = { "mn", "bi", "pt" }
 local CARRIED_LISTS = { "pr", "nw", "bp", "gg", "su", "ri", "ma", "al", "eo", "jm" }
 
 -- A copy of our own record from someone else (a reinstall, another PC):

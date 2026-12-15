@@ -1,4 +1,4 @@
--- Board.lua: the officer board, and the welcome kit text officers set.
+-- Board.lua: the officer board.
 -- Posts live in their author's record and count only while the author is an
 -- officer (Officer+, or a rank that can read officer chat). New and edited
 -- posts pop up at login and stay on the Board tab.
@@ -16,9 +16,6 @@ ns.Board = Board
 
 local MAX_POSTS = ns.LIMITS.posts
 local POST = ns.NEWS.post
-
-ns.DEFAULT_WELCOME = "Welcome to Sonic Death Monkey! Say hi in guild chat, ask anything, and join us on Discord. Be cool to each other, help each other out, and have fun."
-ns.DEFAULT_DISCORD = "https://discord.gg/R2hFDhE"
 
 local function Key(author, post)
     return author .. ":" .. post.id
@@ -237,34 +234,6 @@ function Board.Tidy()
     if changed then
         ns.Touch(record, "B")
     end
-end
-
--- The welcome kit ------------------------------------------------------------------------------
-
--- The newest kit an officer set: { text, discord, by }.
-function Board.WelcomeKit()
-    local best, by
-    for guid, record in pairs(ns.Records()) do
-        if record.wk and ns.IsOfficer(guid) and (not best or record.wk.t > best.t) then
-            best, by = record.wk, guid
-        end
-    end
-    -- the website and Discord never change, so they aren't editable
-    return {
-        text = best and best.tx ~= "" and best.tx or ns.DEFAULT_WELCOME,
-        discord = ns.DEFAULT_DISCORD,
-        by = by,
-    }
-end
-
-function Board.SetWelcomeKit(text)
-    local record, err = Own()
-    if not record then
-        return false, err
-    end
-    record.wk = { t = Lib.Now(), tx = ns.Clip(strtrim(text or ""), ns.LIMITS.welcome) }
-    ns.Touch(record, "W")
-    return true
 end
 
 -- Popping up -------------------------------------------------------------------------------------

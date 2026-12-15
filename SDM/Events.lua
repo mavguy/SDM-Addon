@@ -33,7 +33,7 @@ function Events.OfficerChanges()
         if record.eo and ns.IsOfficer(owner) then
             for _, change in ipairs(record.eo) do
                 local old = changes[change.g]
-                if not old or change.t > old.t then
+                if not old or change.t > old.t or (change.t == old.t and owner < old.by) then
                     changes[change.g] = setmetatable({ by = owner }, { __index = change })
                 end
             end
@@ -167,32 +167,96 @@ function Events.RoleGuess(guid)
     return 3
 end
 
+local function Entry(guid, signup)
+    return { guid = guid, role = signup.r, status = signup.s, t = signup.t }
+end
+
+-- Reminders and calendar sync need only the player's responses.
+function Events.Mine()
+    local guid = ns.MyGUID()
+    local record, mine = ns.Records()[guid], {}
+    for _, signup in ipairs(record and record.su or {}) do
+        mine[signup.g] = Entry(guid, signup)
+    end
+    return mine
+end
+
+-- Counts for all rows in one pass. Share the same sign-ups with the detail
+-- view and the export, without sorting or copying every member for every row.
+local grouped
+local function ForgetSignups()
+    grouped = nil
+end
+for _, event in ipairs({ "DataChanged", "RecordChanged", "RosterUpdated", "LeftHome" }) do
+    ns.On(event, ForgetSignups)
+end
+
+local function Signups()
+    if grouped then return grouped end
+    local timer = ns.Perf.Start()
+    local members, rows = ns.Members(), {}
+    for guid, record in pairs(ns.Records()) do
+        if members[guid] then
+            for _, signup in ipairs(record.su or {}) do
+                local row = rows[signup.g]
+                if not row then
+                    row = { counts = { 0, 0, 0 }, votes = {} }
+                    rows[signup.g] = row
+                end
+                if not row.votes[guid] then
+                    row.votes[guid] = signup
+                    if signup.s == ns.STATUS.yes then
+                        row.counts[signup.r] = row.counts[signup.r] + 1
+                    end
+                end
+            end
+        end
+    end
+    grouped = rows
+    ns.Perf.Finish("Group sign-ups", timer)
+    return rows
+end
+
+local function Slots(gig)
+    return { gig.T or 0, gig.H or 0, gig.D or 0 }
+end
+
+function Events.Summaries(items)
+    local rows, me, summaries = Signups(), ns.MyGUID(), {}
+    for _, item in ipairs(items) do
+        local group, caps, filled = rows[item.key], Slots(item.gig), 0
+        if group then
+            for role = 1, 3 do
+                local n, cap = group.counts[role], caps[role]
+                filled = filled + (cap == 0 and n or math.min(cap, n))
+            end
+        end
+        local vote = group and group.votes[me]
+        summaries[item.key] = { filled = filled, mine = vote and Entry(me, vote) }
+    end
+    return summaries
+end
+
 -- Who is in: { slots = { [role] = { signups } }, wait = { [role] = {} },
 -- maybe = {}, no = {}, calendar = { answers in the game's calendar from
 -- members with no SDM sign-up }, mine = our sign-up or nil }.
 function Events.Lineup(item)
+    local group = Signups()[item.key]
     local lineup = { slots = { {}, {}, {} }, wait = { {}, {}, {} }, maybe = {}, no = {}, calendar = {} }
     local signed = {}
     local yes = { {}, {}, {} }
     local members = ns.Members()
-    for guid, record in pairs(ns.Records()) do
-        if members[guid] then
-            for _, signup in ipairs(record.su or {}) do
-                if signup.g == item.key then
-                    signed[guid] = true
-                    local entry = { guid = guid, role = signup.r, status = signup.s, t = signup.t }
-                    if guid == ns.MyGUID() then
-                        lineup.mine = entry
-                    end
-                    if signup.s == ns.STATUS.yes then
-                        table.insert(yes[signup.r], entry)
-                    elseif signup.s == ns.STATUS.maybe then
-                        table.insert(lineup.maybe, entry)
-                    else
-                        table.insert(lineup.no, entry)
-                    end
-                end
-            end
+    local me = ns.MyGUID()
+    for guid, vote in pairs(group and group.votes or {}) do
+        local entry = Entry(guid, vote)
+        if guid == me then lineup.mine = entry end
+        signed[guid] = true
+        if entry.status == ns.STATUS.yes then
+            table.insert(yes[entry.role], entry)
+        elseif entry.status == ns.STATUS.maybe then
+            table.insert(lineup.maybe, entry)
+        else
+            table.insert(lineup.no, entry)
         end
     end
     local extra = Events.Extra(item)
@@ -204,8 +268,7 @@ function Events.Lineup(item)
             table.insert(lineup.calendar, { guid = guid, status = answer.s })
         end
     end
-    local gig = item.gig
-    local caps = { gig.T or 0, gig.H or 0, gig.D or 0 }
+    local caps = Slots(item.gig)
     for role = 1, 3 do
         table.sort(yes[role], function(a, b)
             if a.t ~= b.t then
@@ -267,14 +330,29 @@ local function OfficerChange(item, values, removed)
         return false, err
     end
     record.eo = record.eo or {}
+    -- A removal hides the event from Find, but still has to reach its creator.
+    -- Only discard it once the creator's newer record acknowledges the change.
+    local records = ns.Records()
     for i = #record.eo, 1, -1 do
         local old = record.eo[i]
-        if old.g == item.key or not Events.Find(old.g) then
+        local creator, id = old.g:match("^(.+):(%d+)$")
+        local source = records[creator]
+        local acknowledged = false
+        if source and (source.t or 0) > old.t then
+            acknowledged = true
+            for _, raw in ipairs(source.gg or {}) do
+                if raw.id == tonumber(id) then
+                    acknowledged = raw.t >= old.t
+                    break
+                end
+            end
+        end
+        if old.g == item.key or acknowledged then
             table.remove(record.eo, i)
         end
     end
     if #record.eo >= ns.LIMITS.eventChanges then
-        table.remove(record.eo, 1)
+        return false, "Too many pending edits. Ask the event's creator to sync."
     end
     local change = { g = item.key, t = math.max(Lib.Now(), item.gig.t + 1), x = removed and true or false }
     for _, field in ipairs(EDITABLE) do
@@ -329,10 +407,12 @@ function Events.SaveOwn(id, fields)
         if #record.gg >= ns.LIMITS.gigs then
             return false, ("You can have %d events at once. Remove an old one first."):format(ns.LIMITS.gigs)
         end
-        local nextID = 1
+        local me = ns.MyGUID()
+        local nextID = math.max(Lib.Now(), (ns.state.eventSequence[me] or 0) + 1)
         for _, existing in ipairs(record.gg) do
             nextID = math.max(nextID, existing.id + 1)
         end
+        ns.state.eventSequence[me] = nextID
         gig = { id = nextID, ad = {} }
         table.insert(record.gg, gig)
     end
@@ -400,7 +480,7 @@ function Events.TakeAttendance(id)
         local unit = raid and ("raid" .. i) or ("party" .. i)
         Add(Lib.Plain(ns.Try(UnitGUID, unit)))
     end
-    gig.ad, gig.t = present, Lib.Now()
+    gig.ad = present -- attendance must not supersede an officer's schedule
     ns.Touch(record, "G")
     return true, #present
 end
@@ -442,6 +522,7 @@ function Events.SignUp(key, role, status)
 end
 
 -- Our own events that are over, or that an officer removed.
+local settled = false
 function Events.Tidy(record)
     local now = Lib.Now()
     local live = {}
@@ -450,8 +531,9 @@ function Events.Tidy(record)
     for i = #(record.gg or {}), 1, -1 do
         local gig = record.gg[i]
         local keep = (#(gig.ad or {}) > 0) and KEEP_ATTENDED or KEEP_AFTER
-        local change = me and changes[Events.Key(me, gig)]
-        if gig.at + keep < now or gig.cx or (change and change.x and change.t > gig.t) then
+        local effective = Effective(Events.Key(me, gig), gig, changes)
+        -- Allow the first exchange to bring in schedule changes before expiring anything.
+        if gig.cx or (settled and (not effective or effective.at + keep <= now)) then
             table.remove(record.gg, i)
         else
             live[gig.id] = true
@@ -465,6 +547,7 @@ function Events.Tidy(record)
 end
 
 function Events.TidySignups(record)
+    if not settled then return end
     local live = {}
     for _, item in ipairs(Events.All()) do
         live[item.key] = true
@@ -482,15 +565,14 @@ end
 local reminded = {}
 
 function Events.CheckReminders(atLogin)
-    if not ns.settings.gigs.reminders then
+    if not ns.ready or not ns.settings.gigs.reminders then
         return
     end
-    local now = Lib.Now()
+    local now, answers = Lib.Now(), Events.Mine()
     for _, item in ipairs(Events.All()) do
         local gig = item.gig
         if not gig.cx and gig.at > now then
-            local lineup = Events.Lineup(item)
-            local mine = lineup.mine
+            local mine = answers[item.key]
             if mine and mine.status ~= ns.STATUS.no then
                 if atLogin and gig.at - now < ns.DAY and not reminded[item.key .. ":login"] then
                     reminded[item.key .. ":login"] = true
@@ -510,6 +592,7 @@ function Events.CheckReminders(atLogin)
 end
 
 local function TidyOwn()
+    if not ns.ready then return end
     local record = ns.MyRecord()
     if record then
         local before = #(record.gg or {})
@@ -524,8 +607,23 @@ ns.On("DataChanged", function()
     ns.Debounce("TidyEvents", 10, TidyOwn)
 end)
 
-ns.On("Ready", function()
+-- A login during a long fight can outlast the grace period. Let the
+-- profile channel finish its first exchange before irreversible cleanup.
+local function Settle()
+    if not ns.ready then return end
+    if ns.Sync.Describe() ~= Lib.TextsFor(ns)["idle"] then
+        ns.Debounce("SettleEvents", 30, Settle)
+        return
+    end
+    settled = true
     TidyOwn()
+end
+
+ns.On("HomeReady", function()
+    settled = false
+    ns.Debounce("SettleEvents", 120, Settle)
+end)
+ns.On("Ready", function()
     C_Timer.After(30, function()
         Events.CheckReminders(true)
     end)

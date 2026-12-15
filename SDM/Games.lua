@@ -12,8 +12,8 @@
 -- a try. Progress is kept for the account (ns.state.daily), so an alt doesn't
 -- get a second go; the result goes into the record of the character that won.
 --
--- The leaderboard of a day: one line a person (a main and its alts are one,
--- the first of their results counts), fewest tries first, then who was first.
+-- The first win of a main or linked alt counts each realm day. Weekly
+-- and monthly boards rank wins, total tries, then the time of the last win.
 local _, ns = ...
 local Lib = LibGuildSync
 local G = ns.G
@@ -28,7 +28,7 @@ Games.TRIES, Games.LETTERS = 6, 5
 local MAX_GAME = 31      -- the game numbers a record may hold (room for games to come)
 local MAX_TRIES = 250
 local MAX_RESULTS = 60
-local KEEP_DAYS = 14     -- our own results older than this are dropped
+local KEEP_DAYS = 31     -- a full calendar month, within the 0.5.9 record limit
 local FORMAT = 1
 
 Pack.LIMITS = { text = 48, list = 10 }
@@ -261,35 +261,62 @@ function Games.Try(text)
     return true
 end
 
--- A day's leaderboard: { { guid = the character, person = their main, n =
--- tries, t = when } }, fewest tries first, then the earliest.
-function Games.Board(game, day)
-    game, day = game or Games.FIVE, day or Daily.Today()
-    local key = game .. ":" .. day
+-- Realm days are Unix days. Day zero was a Thursday.
+function Games.PeriodStart(period, day)
+    if period == "week" then
+        return day - (day + 3) % 7
+    elseif period == "month" then
+        return day - date("!*t", day * ns.DAY).day + 1
+    end
+    return day
+end
+
+-- Count the first win per main per realm day, even across linked accounts.
+function Games.Board(game, day, period)
+    game, day, period = game or Games.FIVE, day or Daily.Today(), period or "day"
+    local key = game .. ":" .. day .. ":" .. period
     if cache and cache[key] then
         return cache[key]
     end
-    local members = ns.Members()
-    local first = {}
-    for guid, record in pairs(Records()) do
-        if members[guid] then
-            for _, result in ipairs(record.sc or {}) do
-                if result.g == game and result.d == day and (game ~= Games.FIVE or result.n <= Games.TRIES) then
-                    local person = ns.MainOf(guid) or guid
-                    local have = first[person]
-                    if not have or result.t < have.t or (result.t == have.t and guid < have.guid) then
-                        first[person] = { guid = guid, person = person, n = result.n, t = result.t }
-                    end
+    local start = Games.PeriodStart(period, day)
+    -- Group once per character. Reuse one month's worth of references for
+    -- each main instead of allocating a table per winning day in the guild.
+    local members, records, groups = ns.Members(), Records(), {}
+    for guid, record in pairs(records) do
+        if members[guid] and record.sc and #record.sc > 0 then
+            local person = ns.MainOf(guid) or guid
+            local group = groups[person] or {}
+            groups[person] = group
+            group[#group + 1] = guid
+        end
+    end
+    local list, first = {}, {}
+    for person, group in pairs(groups) do
+        -- Processing lower GUIDs first breaks same-second ties consistently.
+        if #group > 1 then table.sort(group) end
+        local winner
+        for _, guid in ipairs(group) do
+            for _, result in ipairs(records[guid].sc) do
+                local d = result.d
+                if result.g == game and d >= start and d <= day and (game ~= Games.FIVE or result.n <= Games.TRIES)
+                        and (not first[d] or result.t < first[d].t) then
+                    first[d], winner = result, guid
                 end
             end
         end
-    end
-    local list = {}
-    for _, entry in pairs(first) do
-        list[#list + 1] = entry
+        if winner then
+            local wins, tries, last = 0, 0, 0
+            for _, win in pairs(first) do
+                wins, tries, last = wins + 1, tries + win.n, math.max(last, win.t)
+            end
+            list[#list + 1] = { guid = period == "day" and winner or person, person = person, wins = wins, n = tries, t = last }
+            wipe(first)
+        end
     end
     table.sort(list, function(a, b)
-        if a.n ~= b.n then
+        if a.wins ~= b.wins then
+            return a.wins > b.wins
+        elseif a.n ~= b.n then
             return a.n < b.n
         elseif a.t ~= b.t then
             return a.t < b.t
@@ -311,7 +338,7 @@ function Games.Tidy()
     local today, changed = Daily.Today(), false
     record.sc = record.sc or {}
     for i = #record.sc, 1, -1 do
-        if record.sc[i].d < today - KEEP_DAYS then
+        if record.sc[i].d <= today - KEEP_DAYS then
             table.remove(record.sc, i)
             changed = true
         end

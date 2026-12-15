@@ -3,6 +3,25 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 0.5.10 (2026-12-14)
+
+**Daily Word**
+- Switch between Daily, Weekly and Monthly on the Monkeying Around tab. Weeks start Monday and months start on the first, using realm time.
+- Each main and its linked alts get one win per day. Weekly and monthly rankings use wins, then fewest total tries, then earliest finish. Older results that were already cleared cannot be recovered.
+
+**Fixes and performance**
+- Leaving Sonic Death Monkey clears queued messages and map markers and stops all four sync channels. New map watchers share the same position update.
+- New events and polls keep distinct IDs after removal. Officer cancellations survive later edits, and postponed runs use the new date for cleanup.
+- Calendar edits and removals check the event ID, creator and start time when available. If two entries could match, SDM leaves the calendar alone.
+- Posting at the eight-poll limit asks you to remove a poll first. Rapid votes and whispered changes made before closing count correctly.
+- Crafters shows every matching recipe, clears filtered-out selections and builds the index in batches. Unrelated profile changes no longer rebuild the index.
+- Events counts sign-ups in one pass and sorts the selected lineup. Your role and waitlist position stay visible above the scrolling roster. Opening a tab does one refresh.
+- Large Monkey Coins records can sync in parts between 0.5.10 clients. `/sdm status` shows pending and failed sends. `/sdm sync` can retry a failed broadcast.
+- `/sdm perf on` starts optional local timings. Use `/sdm perf` to see them and `/sdm perf off` to stop.
+
+**Removed**
+- Removed the welcome kit, editor, preview and `/sdm welcome`. Inviters can still greet new members in guild chat.
+
 ## 0.5.9 (2026-12-06)
 
 **New**

@@ -36,13 +36,16 @@ local function EditEvent(item)
             confirm = ("Remove \"%s\" for everyone?"):format(gig.ti),
             onClick = function()
                 -- the same click takes it out of the game's calendar
-                local result, title = ns.Calendar.Remove(item)
+                local hadCopy = Events.InCalendar(item)
+                local ok, err = Events.Remove(item.key)
+                if not ok then return false, err end
+                local result, title = ns.Calendar.Remove(item, hadCopy)
                 if result == "cancelled" then
                     ns.Print("Removed. Your rank can't delete calendar events, so its calendar copy is now titled \"%s\".", title)
                 elseif not result then
-                    ns.Print("Removed. Its copy is still in the game's calendar: only its creator, or a rank that may delete calendar events, can change that.")
+                    ns.Print("Removed from SDM. Check calendar.")
                 end
-                return Events.Remove(item.key)
+                return true
             end,
         }
     end
@@ -96,7 +99,7 @@ local function EditEvent(item)
                 end
             end
         elseif not ns.Calendar.Update(item, saved.gig) then
-            ns.Print("Saved in SDM. Its copy in the game's calendar wasn't changed: open Edit and save again, or change it there.")
+            ns.Print("Saved in SDM. Its calendar copy wasn't changed. Check calendar.")
         end
         UI.ShowEvent(key)
         return true
@@ -200,8 +203,8 @@ local function Build(panel)
         end)
     end, function(row, item)
         local gig = item.gig
-        local lineup = Events.Lineup(item)
-        local filled = #lineup.slots[1] + #lineup.slots[2] + #lineup.slots[3]
+        local lineup = panel.summaries[item.key]
+        local filled = lineup.filled
         local title = gig.ti
         if lineup.mine and lineup.mine.status == ns.STATUS.yes then
             title = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t " .. title
@@ -228,16 +231,20 @@ local function Build(panel)
     d.meta = UI.Text(d, "GameFontHighlightSmall", "grey")
     d.meta:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -4)
     d.meta:SetWidth(340)
-    d.desc = UI.Text(d, "GameFontHighlightSmall", "white")
-    d.desc:SetPoint("TOPLEFT", d.meta, "BOTTOMLEFT", 0, -6)
-    d.desc:SetWidth(340)
-    d.lineup = UI.Text(d, "GameFontHighlightSmall", "white")
-    d.lineup:SetPoint("TOPLEFT", d.desc, "BOTTOMLEFT", 0, -10)
-    d.lineup:SetWidth(340)
-    d.lineup:SetSpacing(3)
     d.you = UI.Text(d, "GameFontHighlight", "acid")
-    d.you:SetPoint("BOTTOMLEFT", 10, 40)
+    d.you:SetPoint("TOPLEFT", d.meta, "BOTTOMLEFT", 0, -6)
     d.you:SetWidth(340)
+    d.body, d.scroll = UI.ScrollArea(d)
+    d.scroll:ClearAllPoints()
+    d.scroll:SetPoint("TOPLEFT", d.you, "BOTTOMLEFT", 0, -8)
+    d.scroll:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -30, 44)
+    d.desc = UI.Text(d.body, "GameFontHighlightSmall", "white")
+    d.desc:SetPoint("TOPLEFT", 0, 0)
+    d.desc:SetPoint("TOPRIGHT", d.body, "TOPRIGHT", -4, 0)
+    d.lineup = UI.Text(d.body, "GameFontHighlightSmall", "white")
+    d.lineup:SetPoint("TOPLEFT", d.desc, "BOTTOMLEFT", 0, -10)
+    d.lineup:SetPoint("TOPRIGHT", d.desc, "BOTTOMRIGHT", 0, -10)
+    d.lineup:SetSpacing(3)
 
     d.signup = UI.Button(d, "Sign up", 120)
     d.signup:SetPoint("BOTTOMLEFT", 10, 10)
@@ -252,7 +259,6 @@ end
 local function Refresh(panel)
     panel.hint:SetText(("Times are %s."):format(ns.TimeZoneLabel()))
     local all = Events.All()
-    panel.list:SetItems(all, true)
     panel.new:SetShown(ns.IsMemberPlus())
     local selected
     for _, item in ipairs(all) do
@@ -262,7 +268,14 @@ local function Refresh(panel)
     end
     selected = selected or all[1]
     panel.selected = selected and selected.key
+    panel.summaries = Events.Summaries(all)
+    panel.list:SetItems(all, true)
     local d = panel.detail
+    d.scroll:SetShown(selected ~= nil)
+    if d.lastKey ~= panel.selected then
+        d.scroll:SetVerticalScroll(0)
+        d.lastKey = panel.selected
+    end
     local controls = { d.signup, d.edit, d.attend, d.link }
     if not selected then
         for _, part in ipairs({ d.title, d.meta, d.desc, d.lineup, d.you }) do
@@ -315,16 +328,17 @@ local function Refresh(panel)
         lines[#lines + 1] = ns.Paint("green", ("Attended (%d): "):format(#gig.ad)) .. Names(present)
     end
     d.lineup:SetText(table.concat(lines, "\n"))
+    d.body:SetHeight(d.desc:GetStringHeight() + d.lineup:GetStringHeight() + 20)
 
     local mine = lineup.mine
     if mine and mine.status ~= ns.STATUS.no then
-        local waiting = false
-        for _, entry in ipairs(lineup.wait[mine.role] or {}) do
+        local waiting
+        for i, entry in ipairs(lineup.wait[mine.role] or {}) do
             if entry.guid == ns.MyGUID() then
-                waiting = true
+                waiting = i
             end
         end
-        d.you:SetText(("You: %s as %s%s"):format(Events.STATUS_NAMES[mine.status], RoleText(mine.role), waiting and ns.Paint("grey", " (on the waitlist)") or ""))
+        d.you:SetText(("You: %s as %s%s"):format(Events.STATUS_NAMES[mine.status], RoleText(mine.role), waiting and ns.Paint("grey", " (waitlist #" .. waiting .. ")") or ""))
     else
         d.you:SetText("")
     end
@@ -354,13 +368,7 @@ end
 
 -- Opens the Events tab on one event (from a chat link or the guild window).
 function UI.ShowEvent(key)
-    UI.Show("events")
-    for _, tab in ipairs(UI.tabs) do
-        if tab.id == "events" and tab.panel then
-            tab.panel.selected = key
-        end
-    end
-    UI.Refresh()
+    UI.Show("events", key)
 end
 
 UI.RegisterTab("events", "Events", Build, Refresh)

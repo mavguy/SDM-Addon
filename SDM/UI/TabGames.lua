@@ -1,5 +1,5 @@
 -- UI/TabGames.lua: the Monkeying Around tab: the day's game on the left, the
--- day's leaderboard on the right.
+-- daily, weekly and monthly standings on the right.
 --
 -- The game (Games.lua): six rows of five tiles. A row fills as you type in
 -- the box under them; Enter or Guess plays it, and its tiles take their
@@ -56,6 +56,9 @@ end
 
 local function Refresh(panel)
     local state = Games.State()
+    if panel.lastDay and panel.lastDay ~= state.d and panel.box:GetText() ~= "" then
+        panel.box:SetText("")
+    end
     local over = Games.Over(state)
     local rows = Games.Rows(state)
     local typed = over and "" or Games.Clean(panel.box:GetText())
@@ -78,7 +81,15 @@ local function Refresh(panel)
     panel.answer:SetText(over and not state.won and Games.Reveal(state) or "")
     local known = Games.Letters(state)
     panel.keys:SetText(Keys(known, 65, 77) .. "\n" .. Keys(known, 78, 90))
-    panel.list:SetItems(Games.Board(), true)
+    local board = Games.Board(nil, state.d, panel.period)
+    if board ~= panel.list.items then
+        local start = Games.PeriodStart(panel.period, state.d)
+        local last = date("!%b %d", state.d * ns.DAY)
+        local range = start == state.d and last or (date("!%b %d", start * ns.DAY) .. " - " .. last)
+        panel.range:SetText(range .. " · Realm time")
+        panel.list:SetItems(board, panel.lastPeriod == panel.period and panel.lastDay == state.d)
+        panel.lastPeriod, panel.lastDay = panel.period, state.d
+    end
 end
 
 local function Build(panel)
@@ -118,7 +129,7 @@ local function Build(panel)
     box:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 44, -14)
     panel.box = box
     local function Play()
-        if Games.Try(box:GetText()) then
+        if panel.lastDay ~= ns.Daily.Today() or Games.Try(box:GetText()) then
             box:SetText("")
         end
         UI.Refresh()
@@ -155,35 +166,71 @@ local function Build(panel)
     panel.keys:SetPoint("TOP", board, "BOTTOM", 0, -50)
     panel.keys:SetSpacing(6)
 
-    -- the day's leaderboard
+    -- Leaderboards share the same rows and never interrupt a guess.
     local side = UI.Panel(panel)
     side:SetPoint("TOPRIGHT", 0, -44)
     side:SetPoint("BOTTOMRIGHT", 0, 0)
     side:SetWidth(SIDE)
     panel.side = side
-    local today = UI.Eyebrow(side, "Today")
-    today:SetPoint("TOPLEFT", 12, -10)
+    panel.period, panel.periods = "day", {}
+    for i, spec in ipairs({
+        { "day", "Daily", "Fewest tries, then earliest win." },
+        { "week", "Weekly", "Since Monday" },
+        { "month", "Monthly", "Since the first of the month" },
+    }) do
+        local id, label, tip = unpack(spec)
+        local button = UI.FlatButton(side, label, 90, 24, function()
+            panel.period = id
+            for key, other in pairs(panel.periods) do
+                other:SetSelected(key == id)
+            end
+            Refresh(panel)
+        end)
+        panel.periods[id] = button
+        button:SetPoint("TOPLEFT", 10 + (i - 1) * 95, -10)
+        button:SetSelected(id == panel.period)
+        button:HookScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(tip)
+            if id ~= "day" then
+                GameTooltip:AddLine("Most wins, then fewest total tries, then earliest finish.", nil, nil, nil, true)
+                GameTooltip:AddLine("Only your first win each day counts, including linked alts.", nil, nil, nil, true)
+            end
+            GameTooltip:Show()
+        end)
+        button:HookScript("OnLeave", GameTooltip_Hide)
+    end
+    panel.range = UI.Text(side, "GameFontHighlightSmall", "muted", "CENTER")
+    panel.range:SetPoint("TOP", 0, -40)
     panel.list = UI.List(side, 24, function(row)
         row.place = UI.Text(row, "GameFontHighlightSmall", "muted", "RIGHT")
         row.place:SetPoint("LEFT", 2, 0)
-        row.place:SetWidth(20)
+        row.place:SetWidth(26)
         row.name = UI.Text(row, "GameFontHighlight")
         row.name:SetPoint("LEFT", 30, 0)
-        row.name:SetPoint("RIGHT", -70, 0)
+        row.name:SetPoint("RIGHT", -134, 0)
         row.name:SetWordWrap(false)
         row.tries = UI.Text(row, "GameFontHighlightSmall", "white", "RIGHT")
         row.tries:SetPoint("RIGHT", -6, 0)
-        row.tries:SetWidth(60)
+        row.tries:SetWidth(126)
+        row.tries:SetWordWrap(false)
     end, function(row, entry, index)
         row.place:SetText(index)
         row.name:SetText(ns.ColoredName(entry.guid))
-        row.tries:SetText(entry.n == 1 and "1 try" or (entry.n .. " tries"))
+        local tries = entry.n == 1 and "1 try" or (entry.n .. " tries")
+        local wins = entry.wins == 1 and "1 win" or (entry.wins .. " wins")
+        row.tries:SetText(panel.period == "day" and tries or (wins .. " · " .. tries))
         local me = ns.MyGUID()
         UI.Shade(row, me ~= nil and entry.person == (ns.MainOf(me) or me))
     end)
-    panel.list:SetPoint("TOPLEFT", 6, -30)
+    panel.list:SetPoint("TOPLEFT", 6, -60)
     panel.list:SetPoint("BOTTOMRIGHT", -6, 6)
     panel.list.emptyMessage = "Nobody yet."
+    C_Timer.NewTicker(15, function()
+        if panel:IsVisible() and UI.IsOpen() and panel.lastDay ~= ns.Daily.Today() then
+            Refresh(panel)
+        end
+    end)
 end
 
 UI.RegisterTab("games", "Monkeying Around", Build, Refresh, { order = 75 })

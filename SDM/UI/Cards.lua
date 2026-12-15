@@ -1,5 +1,5 @@
 -- UI/Cards.lua: the pop-ups: news toasts, the officer board at login, a new
--- poll, the Run scout after a group, the welcome kit for new members, and
+-- poll, the Run scout after a group, and
 -- the "say welcome" nudge for the inviter.
 local _, ns = ...
 local UI = ns.UI
@@ -86,7 +86,7 @@ local function Card(name, width, height)
     -- button asks the game's panel manager to (HideUIPanel), and in combat
     -- that does nothing for an addon's window but print "Interface action
     -- failed because of an AddOn": until 0.5.8 the X of They joined!, Run
-    -- scout and the welcome kit, left on it, did nothing in a fight. A card
+    -- scout did nothing in a fight. A card
     -- can give its X more to do (a post or a poll is also marked read).
     close:SetScript("OnClick", function()
         card:Hide()
@@ -270,59 +270,6 @@ function UI.ShowScout(list, place)
     scoutCard.subtitle:SetText(place and ("Met in " .. place) or "Your last group")
     scoutCard.list:SetItems(list)
     UI.Present(scoutCard)
-end
-
--- Welcome kit ---------------------------------------------------------------------------------------------
-
-local welcomeCard
-
-function UI.ShowWelcome(join)
-    local kit = ns.Board.WelcomeKit()
-    if not welcomeCard then
-        welcomeCard = Card("SDMWelcomeCard", 520, 430)
-        welcomeCard.title:SetText("Welcome to Sonic Death Monkey")
-        welcomeCard.subtitle:SetText("Est. 2006 · sdmguild.com")
-        local mascot = welcomeCard:CreateTexture(nil, "ARTWORK")
-        mascot:SetTexture(ns.MEDIA .. "Mascot256x512")
-        mascot:SetSize(150, 300)
-        mascot:SetPoint("BOTTOMRIGHT", -6, 6)
-        welcomeCard.text = UI.Text(welcomeCard, "GameFontHighlight")
-        welcomeCard.text:SetPoint("TOPLEFT", 16, -66)
-        welcomeCard.text:SetWidth(330)
-        welcomeCard.text:SetSpacing(3)
-        -- the links can be selected and copied (Ctrl+C), not changed; their
-        -- tooltip says how
-        local siteLabel = UI.Text(welcomeCard, "GameFontHighlightSmall", "muted")
-        siteLabel:SetPoint("BOTTOMLEFT", 16, 74)
-        siteLabel:SetWidth(58)
-        siteLabel:SetText("Website")
-        welcomeCard.site = UI.CopyBox(welcomeCard, 210, ns.WEBSITE)
-        welcomeCard.site:SetPoint("LEFT", siteLabel, "RIGHT", 6, 0)
-        local discordLabel = UI.Text(welcomeCard, "GameFontHighlightSmall", "muted")
-        discordLabel:SetPoint("BOTTOMLEFT", 16, 50)
-        discordLabel:SetWidth(58)
-        discordLabel:SetText("Discord")
-        welcomeCard.discord = UI.CopyBox(welcomeCard, 210, ns.DEFAULT_DISCORD)
-        welcomeCard.discord:SetPoint("LEFT", discordLabel, "RIGHT", 6, 0)
-        welcomeCard.ok = UI.Button(welcomeCard, "Let's go", 110, function()
-            welcomeCard:Hide()
-        end)
-        welcomeCard.ok:SetPoint("BOTTOMLEFT", 16, 12)
-        welcomeCard.tour = UI.Button(welcomeCard, "Open SDM", 110, function()
-            welcomeCard:Hide()
-            UI.Open("roster")
-        end)
-        welcomeCard.tour:SetPoint("LEFT", welcomeCard.ok, "RIGHT", 8, 0)
-    end
-    local lines = { kit.text }
-    if join and join.inv then
-        lines[#lines + 1] = " "
-        lines[#lines + 1] = ("You were invited by %s. They're your buddy here, so ask them anything."):format(ns.Paint("acid", join.inv))
-    end
-    welcomeCard.text:SetText(table.concat(lines, "\n"))
-    welcomeCard.site:SetFixed(ns.WEBSITE)
-    welcomeCard.discord:SetFixed(kit.discord)
-    UI.Present(welcomeCard)
 end
 
 -- Say welcome (for the inviter, when their recruit joins) ------------------------------------------------

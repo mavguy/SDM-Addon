@@ -7,25 +7,41 @@ local F, P, G = ns.F, ns.P, ns.G
 -- built on it start once the game says this character is in the guild; on
 -- any other character SDM stays switched off (ns.outside), and it switches
 -- off again if the character leaves.
-local started = false
+local started, initialized = false, false
+local channels = { ns, F, P, G }
+local function StopSharing()
+    ns.outside, ns.ready = true, false
+    ns.UI.Hide()
+    if started then
+        for _, channel in ipairs(channels) do
+            channel.StopSharing()
+        end
+        ns.Fire("LeftHome")
+    end
+end
 local function CheckGuild()
     local home = ns.InHomeGuild()
     if home == nil then
-        return -- the game hasn't said yet
+        -- A guild change can arrive before the new name. Don't let a paused
+        -- queue drain against an unconfirmed destination in that interval.
+        if started and ns.outside == false then
+            StopSharing()
+            ns.Try(ns.UI.UpdateMinimapButton)
+        end
+        return
     end
     if home then
         ns.outside = false
         if not started then
             started = true
-            Lib.Start(ns)
-            Lib.Start(F)
-            Lib.Start(P)
-            Lib.Start(G)
+            for _, channel in ipairs(channels) do
+                Lib.Start(channel)
+                ns.GuardChannel(channel)
+            end
             ns.Try(ns.UI.CreateMinimapButton)
         end
     elseif ns.outside ~= true then
-        ns.outside = true
-        ns.UI.Hide()
+        StopSharing()
     end
     ns.Try(ns.UI.UpdateMinimapButton)
 end
@@ -38,7 +54,7 @@ end
 -- Our records are stamped and announced once the guild roster is known.
 local function Ready()
     CheckGuild()
-    if ns.outside ~= false or not ns.Roster.ready or not ns.Roster.guildKey then
+    if ns.outside ~= false or not ns.Roster.ready or not ns.HomeRoster() or not ns.Roster.members[ns.playerGUID] then
         return
     end
     local record = ns.Data.GetOwnRecord(true)
@@ -48,7 +64,8 @@ local function Ready()
     if not record or not ledger or not polls or not games then
         return
     end
-    if not ns.Data.IsShareable(record) or record.av ~= ns.VERSION_NUM then
+    if record.wk or not ns.Data.IsShareable(record) or record.av ~= ns.VERSION_NUM then
+        record.wk = nil -- stop advertising legacy officer text
         ns.Data.TouchOwn(record)
     end
     if not F.Data.IsShareable(ledger) or ledger.av ~= F.VERSION_NUM then
@@ -62,7 +79,13 @@ local function Ready()
     end
     if not ns.ready then
         ns.ready = true
-        ns.Fire("Ready")
+        ns.Fire("HomeReady")
+        if not initialized then
+            initialized = true
+            ns.Fire("Ready")
+        else
+            ns.Fire("DataChanged")
+        end
     end
 end
 
@@ -72,6 +95,7 @@ ns.On("RosterUpdated", function()
 end)
 ns.On("GuildChanged", function()
     ns.ForgetRankFlags()
+    if initialized and not ns.HomeRoster() and not ns.outside then StopSharing() end
 end)
 ns.OnGameEvent("GUILD_RANKS_UPDATE", ns.ForgetRankFlags)
 
@@ -92,13 +116,16 @@ events:SetScript("OnEvent", function(_, event, name)
             C_Timer.After(delay, CheckGuild)
         end
     elseif event == "PLAYER_GUILD_UPDATE" or event == "GUILD_ROSTER_UPDATE" then
-        if event == "PLAYER_GUILD_UPDATE" or ns.outside ~= false then
-            CheckGuild()
-        end
+        CheckGuild()
     elseif event == "PLAYER_LOGOUT" then
         -- the export reads the records, so it comes before they are packed
         if started and not ns.outside then
             ns.Try(ns.Export.Write)
+        end
+        -- A queued ledger may span several minutes without compression.
+        -- Logging out discards that queue before any completion callback.
+        if started and ns.Coins.syncStatus.pending > 0 then
+            F.Data.OwnState().sentFP = nil
         end
         ns.Data.PackForSave(ns.db)
         F.Data.PackForSave(F.db)
@@ -114,6 +141,11 @@ local TABS = { news = "news", board = "board", roster = "roster", events = "even
     monkeys = "monkeys", fresh = "monkeys", recruits = "monkeys", coins = "coins", coin = "coins", monkeycoins = "coins", fleas = "coins", fp = "coins", points = "coins", games = "games", game = "games", play = "games",
     options = "options", config = "options" }
 
+function ns.SyncNow()
+    F.Sync.BroadcastOwn()
+    for _, channel in ipairs(channels) do channel.Sync.SendHello(true) end
+end
+
 local function Status()
     local available = ns.Update.Available()
     ns.Print("SDM %s%s · LibGuildSync %s", ns.VERSION, available and (" (" .. Lib.VersionString(available) .. " is out: /sdm update)") or "", Lib.VERSION)
@@ -127,6 +159,8 @@ local function Status()
     ns.Print("Members with SDM: %d · you are %s", withAddon, ns.IsOfficer() and "an officer" or ns.IsMemberPlus() and "a Member+" or "an Initiate")
     ns.Print("Profiles sync: %s", ns.Sync.Describe and ns.Sync.Describe() or "?")
     ns.Print("Monkey Coins sync: %s", F.Sync.Describe and F.Sync.Describe() or "?")
+    local ledger = ns.Coins.syncStatus
+    ns.Print("Coin ledger sends this session: %d pending, %d failed, %d split", ledger.pending, ledger.failures, ledger.split)
     ns.Print("Polls sync: %s", P.Sync.Describe and P.Sync.Describe() or "?")
     ns.Print("Games sync: %s", G.Sync.Describe and G.Sync.Describe() or "?")
     ns.Print("Messages waiting: %d%s", ns.Comm.QueueSize() + F.Comm.QueueSize() + P.Comm.QueueSize() + G.Comm.QueueSize(), (ns.Comm.IsPaused() and " (paused: boss fight or PvP match)") or "")
@@ -141,9 +175,9 @@ local function Help()
     ns.Print("/sdm: open or close the window")
     ns.Print("/sdm news | board | roster | events | polls | crafters | monkeys | coins | games | options: open a tab")
     ns.Print("/sdm scout: unguilded players from your last group")
-    ns.Print("/sdm welcome: show the welcome kit")
     ns.Print("/sdm sync: ask the guild for anything you're missing")
     ns.Print("/sdm status: sync and version details")
+    ns.Print("/sdm perf [on | off | reset]: session timings")
     ns.Print("/sdm update: your version, and where to get the newest")
     ns.Print("/sdm scan: with a profession window open, read its recipes again and say what was found")
     ns.Print("/sdm blocked: what the game stopped and blamed on SDM, to copy and report")
@@ -178,13 +212,10 @@ SlashCmdList.SDM = function(text)
         ns.Crafters.Report()
     elseif command == "scout" then
         ns.Recruit.ShowLastRun()
-    elseif command == "welcome" then
-        ns.UI.ShowWelcome(ns.Recruit.MyJoin())
     elseif command == "sync" then
-        ns.Sync.SendHello(true)
-        F.Sync.SendHello(true)
-        P.Sync.SendHello(true)
-        G.Sync.SendHello(true)
+        ns.SyncNow()
+    elseif command == "perf" or command:match("^perf%s") then
+        ns.Perf.Command(strtrim(command:sub(5)))
     elseif command == "debug" then
         ns.debugEnabled = not ns.debugEnabled
         F.debugEnabled = ns.debugEnabled

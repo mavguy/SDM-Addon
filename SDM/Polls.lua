@@ -537,7 +537,9 @@ function Polls.Build()
         end
         local have = votes[person]
         -- at the same moment, a vote cast with SDM comes before a whispered one
-        if not have or t > have.t or (t == have.t and have.whisper and not whisper) then
+        local tied = have and t == have.t
+        if not have or t > have.t or (tied and have.whisper and not whisper)
+                or (tied and (have.whisper or false) == (whisper or false) and voter < have.by) then
             votes[person] = { c = mask, t = t, by = voter, whisper = whisper or nil }
         end
     end
@@ -741,30 +743,19 @@ function Polls.Create(question, options, settings)
     days = math.max(1, math.min(MAX_DAYS, math.floor(days)))
     local now = Lib.Now()
     if #record.pl >= Polls.MAX_POLLS then
-        -- the closed poll that has been closed the longest makes room
-        local oldest, at
-        for i, poll in ipairs(record.pl) do
-            local closed = math.min(poll.ex, (poll.cl or 0) > 0 and poll.cl or poll.ex)
-            if closed <= now and (not at or closed < at) then
-                oldest, at = i, closed
-            end
-        end
-        if not oldest then
-            return false, ("You have %d polls open. Close or remove one first."):format(Polls.MAX_POLLS)
-        end
-        local gone = table.remove(record.pl, oldest)
-        for i = #record.px, 1, -1 do
-            if record.px[i].id == gone.id then
-                table.remove(record.px, i)
-            end
+        -- Old clients can only read eight. Never silently evict a result.
+        Polls.Tidy()
+        if #record.pl >= Polls.MAX_POLLS then
+            return false, "You have 8 polls. Remove one first."
         end
     end
     -- the id is the time it was posted: never used twice, so a vote for a
     -- poll long removed can't land on a new one
-    local id = now
+    local id = math.max(now, (ns.state.pollSequence[ns.MyGUID()] or 0) + 1)
     for _, poll in ipairs(record.pl) do
         id = math.max(id, poll.id + 1)
     end
+    ns.state.pollSequence[ns.MyGUID()] = id
     table.insert(record.pl, {
         id = id, t = now, ex = now + days * ns.DAY, mu = settings.multi and 1 or 0, se = settings.secret and 1 or 0, cl = 0,
         q = question, o = answers,
@@ -790,6 +781,7 @@ function Polls.Vote(key, mask)
         return false, err
     end
     local now = Lib.Now()
+    if now >= view.closeAt then return false, "That poll is closed." end
     local mine
     for _, vote in ipairs(record.pv) do
         if vote.p == key then
@@ -797,7 +789,9 @@ function Polls.Vote(key, mask)
         end
     end
     if mine then
-        mine.c, mine.t = mask, math.max(now, mine.t + 1)
+        -- The record revision already orders successive clicks. A future
+        -- timestamp could discard this choice if an officer closes early.
+        mine.c, mine.t = mask, now
     else
         table.insert(record.pv, 1, { p = key, c = mask, t = now })
         while #record.pv > MAX_VOTES do
@@ -903,12 +897,14 @@ function Polls.Tidy()
     end
     local now, changed = Lib.Now(), false
     local me = ns.MyGUID()
-    local removed = {}
+    local removed, earlyClose = {}, {}
     for officer, theirs in pairs(Records()) do
         if ns.Members()[officer] and ns.IsOfficer(officer) then
             for _, change in ipairs(theirs.pc or {}) do
                 if change.k == REMOVE then
                     removed[change.p] = math.max(removed[change.p] or 0, change.t)
+                elseif change.k == CLOSE then
+                    earlyClose[change.p] = math.min(earlyClose[change.p] or change.t, change.t)
                 end
             end
         end
@@ -917,8 +913,10 @@ function Polls.Tidy()
     for i = #(record.pl or {}), 1, -1 do
         local poll = record.pl[i]
         local closed = math.min(poll.ex, (poll.cl or 0) > 0 and poll.cl or poll.ex)
-        local gone = me and removed[KeyOf(me, poll.id)]
-        if closed < now - Polls.KEEP_DAYS * ns.DAY or (gone and gone >= poll.t) then
+        local key = me and KeyOf(me, poll.id)
+        local gone, early = removed[key], earlyClose[key]
+        if early and early >= poll.t then closed = math.min(closed, early) end
+        if closed <= now - Polls.KEEP_DAYS * ns.DAY or (gone and gone >= poll.t) then
             table.remove(record.pl, i)
             changed = true
         else
@@ -1105,6 +1103,7 @@ function Polls.Whispered(text, sender, guid)
         return nil
     end
     local now = Lib.Now()
+    if now >= view.closeAt then return false, "That poll is closed." end
     local have
     for _, vote in ipairs(record.px) do
         if vote.id == view.id and vote.g == voter then
@@ -1112,7 +1111,7 @@ function Polls.Whispered(text, sender, guid)
         end
     end
     if have then
-        have.c, have.t = mask, math.max(now, have.t + 1)
+        have.c, have.t = mask, now
     else
         if #record.px >= MAX_PROXIES then
             return false, "Too many whispered votes to keep another."

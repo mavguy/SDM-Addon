@@ -65,23 +65,26 @@ local function GroupGuildmates()
     return list
 end
 
-local function SendShared(payload)
-    local share = ns.settings.map.share
-    if share == "guild" then
-        ns.Comm.Send(payload, "GUILD", nil, "control")
-    elseif share == "group" then
-        for _, name in ipairs(GroupGuildmates()) do
-            ns.Comm.Send(payload, "WHISPER", name, "control")
-        end
+local last = { at = -1000, map = nil, x = 0, y = 0, hidden = true }
+local pending = 0
+local function SendPosition(payload, target)
+    local function Sent(ok)
+        pending = pending - 1
+        if ok then last.at = GetTime() end
+    end
+    if ns.Comm.Send(payload, target and "WHISPER" or "GUILD", target, "control", Sent) then
+        pending = pending + 1
     end
 end
 
-local last = { at = -1000, map = nil, x = 0, y = 0, hidden = true }
-
-local function Needed(mapID)
-    if ns.settings.map.share == "group" then
-        return #GroupGuildmates() > 0
+local function Hide()
+    if not last.hidden then
+        last.hidden = true
+        ns.Comm.Send(Message(T_HIDE), "GUILD", nil, "control")
     end
+end
+
+local function Watched(mapID)
     local now = GetTime()
     for guid, watch in pairs(watchers) do
         if now - watch.at > WATCH_KEEP then
@@ -93,38 +96,35 @@ local function Needed(mapID)
     return false
 end
 
-local function Hide()
-    if not last.hidden then
-        last.hidden = true
-        ns.Comm.Send(Message(T_HIDE), "GUILD", nil, "control")
-    end
-end
-
 function Map.Tick()
-    if not Map.available or not ns.ready or not ns.Roster.guildKey then
-        return
-    end
+    if not Map.available or not ns.ActiveGuild() then return end
     if ns.settings.map.share == "off" or InInstance() then
         Hide()
         return
     end
+    -- Don't let a paused or throttled queue build up a trail of old positions.
+    if pending > 0 or ns.Comm.IsPaused() or ns.Try(C_ChatInfo.InChatMessagingLockdown) then return end
     local x, y, mapID = HBD:GetPlayerZonePosition()
     if not (x and y and mapID) then
         Hide()
         return
     end
-    if not Needed(mapID) then
-        return
-    end
+    local group = ns.settings.map.share == "group" and GroupGuildmates()
+    if group and #group == 0 or not group and not Watched(mapID) then return end
     local now = GetTime()
     local moved = mapID ~= last.map or math.abs(x - last.x) + math.abs(y - last.y) > 0.002
     if (moved and now - last.at >= SEND_MOVING) or now - last.at >= SEND_STILL or last.hidden then
-        last.at, last.map, last.x, last.y, last.hidden = now, mapID, x, y, false
-        SendShared(Message(T_POS, function(w)
+        local payload = Message(T_POS, function(w)
             w:UInt(mapID)
             w:UInt(math.floor(x * SCALE + 0.5))
             w:UInt(math.floor(y * SCALE + 0.5))
-        end))
+        end)
+        if ns.settings.map.share == "guild" then
+            SendPosition(payload)
+        elseif group then
+            for _, name in ipairs(group) do SendPosition(payload, name) end
+        end
+        if pending > 0 then last.map, last.x, last.y, last.hidden = mapID, x, y, false end
     end
 end
 
@@ -143,7 +143,7 @@ local function SendWatch(scope)
 end
 
 function Map.Watch()
-    if not Map.available or not ns.ready or not ns.Roster.guildKey then
+    if not Map.available or not ns.ActiveGuild() or ns.Comm.IsPaused() or ns.Try(C_ChatInfo.InChatMessagingLockdown) then
         return
     end
     if WorldMapFrame and WorldMapFrame:IsShown() and ns.settings.map.worldmap then
@@ -160,6 +160,7 @@ end
 -- Rally point: Alt+click on the world map.
 local lastRally = -1000
 function Map.SendRally(mapID, x, y)
+    if not ns.ActiveGuild() then return end
     if GetTime() - lastRally < RALLY_GAP then
         ns.Print("Wait a few seconds between rally points.")
         return
@@ -207,8 +208,8 @@ ns.Sync.handlers[T_WATCH] = function(reader, sender)
     local guid = ns.Roster.GUIDOfSender(sender)
     if guid then
         watchers[guid] = { scope = reader:UInt(), at = GetTime() }
-        -- answer at once rather than at the next tick
-        last.at = math.min(last.at, GetTime() - SEND_STILL)
+        -- A request never advances the broadcast clock. The first watcher
+        -- gets a position on the next tick when the previous one is stale.
     end
 end
 
@@ -463,8 +464,22 @@ local function RallyPin(guid)
     return pin
 end
 
+ns.On("LeftHome", function()
+    wipe(live)
+    wipe(watchers)
+    wipe(rallies)
+    wipe(openMapSeen)
+    lastWatch = { [0] = -1000 }
+    last.at, last.map, last.hidden, lastRally = -1000, nil, true, -1000
+    if not Map.available then return end
+    for _, pool in ipairs({ worldPins, badgePins, rallyPins }) do
+        for _, pin in pairs(pool) do Pins:RemoveWorldMapIcon(Map, pin) end
+    end
+    for _, pin in pairs(miniPins) do Pins:RemoveMinimapIcon(Map, pin) end
+end)
+
 function Map.Refresh()
-    if not Map.available then
+    if not Map.available or not ns.ActiveGuild() then
         return
     end
     local now = GetTime()

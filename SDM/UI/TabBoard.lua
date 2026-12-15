@@ -1,6 +1,6 @@
 -- UI/TabBoard.lua: the Officer Board, for officers only (the last tab, shown
 -- to Officer+ ranks): posts (for officers, or also sent to Guild News for
--- everyone), the welcome kit editor, and a list of the Initiates and how long
+-- everyone) and a list of the Initiates and how long
 -- they've been in SDM, to review for promotion.
 local _, ns = ...
 local UI = ns.UI
@@ -22,15 +22,6 @@ local function EditPost(post, public)
         { key = "expire", label = "Show it for", kind = "choice", options = EXPIRY, default = 0 },
     }, function(values)
         return ns.Board.Save(post and post.id, values.title, values.body, values.pin, values.expire, values.public == true)
-    end)
-end
-
-local function EditWelcome()
-    local kit = ns.Board.WelcomeKit()
-    UI.Dialog("Welcome kit", {
-        { key = "text", label = "What new members see when they join", kind = "multi", width = 350, height = 140, max = ns.LIMITS.welcome, default = kit.text },
-    }, function(values)
-        return ns.Board.SetWelcomeKit(values.text)
     end)
 end
 
@@ -156,12 +147,6 @@ local function Build(panel)
         EditPost(nil)
     end)
     panel.new:SetPoint("TOPRIGHT", -4, 0)
-    panel.kit = UI.Button(panel, "Welcome kit", 110, EditWelcome)
-    panel.kit:SetPoint("RIGHT", panel.new, "LEFT", -6, 0)
-    panel.preview = UI.Button(panel, "Preview welcome", 130, function()
-        UI.ShowWelcome(nil)
-    end)
-    panel.preview:SetPoint("RIGHT", panel.kit, "LEFT", -6, 0)
 
     panel.list = UI.List(panel, 46, function(row)
         row.title = UI.Text(row, "GameFontNormal")
@@ -247,8 +232,6 @@ local function Refresh(panel)
             panel.initiates:SetItems(list, true)
             panel.hint:SetText("")
             panel.new:Hide()
-            panel.kit:Hide()
-            panel.preview:Hide()
             return
         end
     end
@@ -256,8 +239,6 @@ local function Refresh(panel)
     local posts = ns.Board.Posts()
     panel.list:SetItems(posts, true)
     panel.new:SetShown(officer)
-    panel.kit:SetShown(officer)
-    panel.preview:SetShown(officer)
     local selected
     for _, item in ipairs(posts) do
         if item.key == panel.selected then

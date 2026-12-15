@@ -301,9 +301,10 @@ end
 -- Every profession anyone shares: { { sl, nm, crafters = n } } by name.
 function Crafters.Professions()
     local by = {}
-    for _, record in pairs(ns.Records()) do
+    local members = ns.Members()
+    for guid, record in pairs(ns.Records()) do
         for _, prof in ipairs(record.pr or {}) do
-          if not Crafters.IsGathering(prof) then
+          if members[guid] and not Crafters.IsGathering(prof) then
             local entry = by[prof.sl] or { sl = prof.sl, nm = prof.nm or ("Profession " .. prof.sl), crafters = 0 }
             entry.crafters = entry.crafters + 1
             if prof.nm then
@@ -323,9 +324,6 @@ function Crafters.Professions()
     return list
 end
 
--- Searches recipes by name. skillLine: only that profession (nil: all).
--- Returns { { recipeID, name, sl, prof, crafters = { { guid, online, rank } } } },
--- online crafters first, at most limit results.
 -- Items ---------------------------------------------------------------------------------------
 
 -- The item a recipe makes, or nil (an enchantment): from the account's
@@ -490,37 +488,153 @@ function Crafters.Me()
     return Plain(class), Plain(ns.Try(UnitLevel, "player"))
 end
 
--- Every recipe anyone in the guild shared, with who knows it: [recipeID] =
--- { recipeID, name, lower, sl, prof, crafters = { { guid, rank, t } } }.
--- Built once and kept until someone's record changes, so the list and the
--- item tooltips don't walk every member's recipes each time.
-local recipeIndex
+-- One shared crafter per profession. Local scans replace k, and a peer's
+-- unrelated edit can bring a new table with exactly the same recipe IDs.
+local recipeIndex, sources = {}, {}
+local jobs, head, scheduled = {}, 1, false
+local dirty, rosterRevision = true, 0
+local BATCH = 1500
 
-function Crafters.Index()
-    if recipeIndex then
-        return recipeIndex
-    end
-    recipeIndex = {}
+local function Queue(source, removing)
+    jobs[#jobs + 1] = { source = source, removing = removing, next = 1 }
+end
+
+local function Reconcile()
+    dirty = false
+    local timer = ns.Perf.Start()
+    local seen, changed = {}, false
     for guid, record in pairs(ns.Records()) do
         for _, prof in ipairs(record.pr or {}) do
-            if type(prof.k) == "table" and not Crafters.IsGathering(prof) then
-                for _, recipeID in ipairs(prof.k) do
-                    local entry = recipeIndex[recipeID]
-                    if not entry then
-                        entry = { recipeID = recipeID, sl = prof.sl, prof = prof.nm, crafters = {} }
-                        recipeIndex[recipeID] = entry
-                    end
-                    entry.crafters[#entry.crafters + 1] = { guid = guid, rank = prof.r, t = record.t }
+            if type(prof.k) == "table" and #prof.k > 0 and not Crafters.IsGathering(prof) then
+                local bySkill = sources[guid] or {}
+                sources[guid] = bySkill
+                local old = bySkill[prof.sl]
+                if old and old.prof == prof.nm and (old.k == prof.k or Lib.Same(old.k, prof.k)) then
+                    old.rank, old.t, old.k = prof.r, record.t, prof.k
+                    seen[old] = true
+                else
+                    if old then Queue(old, true) end
+                    local source = { guid = guid, rank = prof.r, t = record.t, sl = prof.sl, prof = prof.nm, k = prof.k }
+                    bySkill[prof.sl], seen[source] = source, true
+                    Queue(source, false)
+                    changed = true
                 end
             end
         end
     end
+    for guid, bySkill in pairs(sources) do
+        for sl, source in pairs(bySkill) do
+            if not seen[source] then
+                Queue(source, true)
+                bySkill[sl], changed = nil, true
+            end
+        end
+        if not next(bySkill) then sources[guid] = nil end
+    end
+    ns.Perf.Finish("Check professions", timer)
+    if changed then ns.Fire("RecipesChanged") end
+end
+
+local function Step(budget)
+    if dirty then Reconcile() end
+    if head > #jobs then return true end
+    local timer = ns.Perf.Start()
+    local members = ns.Members()
+    while head <= #jobs and budget > 0 do
+        local job = jobs[head]
+        local source = job.source
+        local member = members[source.guid]
+        source.online = member ~= nil and member.on == true
+        local last = math.min(#source.k, job.next + budget - 1)
+        for i = job.next, last do
+            local id = source.k[i]
+            local entry = recipeIndex[id]
+            if job.removing then
+                if entry then
+                    local list = entry.crafters
+                    for j = #list, 1, -1 do
+                        if list[j] == source then
+                            list[j] = list[#list]
+                            list[#list] = nil
+                            break
+                        end
+                    end
+                    if #list == 0 then
+                        recipeIndex[id] = nil
+                    else
+                        entry.sl, entry.prof, entry.revision = list[1].sl, list[1].prof, nil
+                    end
+                end
+            else
+                if not entry then
+                    entry = { recipeID = id, sl = source.sl, prof = source.prof, crafters = {},
+                        count = 0, online = 0, revision = rosterRevision }
+                    recipeIndex[id] = entry
+                end
+                entry.crafters[#entry.crafters + 1] = source
+                -- Include the initial counts in the bounded work. A roster
+                -- change during a build forces a fresh count before display.
+                if member then
+                    entry.count = entry.count + 1
+                    if source.online then entry.online = entry.online + 1 end
+                end
+            end
+        end
+        budget, job.next = budget - (last - job.next + 1), last + 1
+        if last == #source.k then head = head + 1 end
+    end
+    ns.Perf.Finish("Recipe index batch", timer)
+    if head <= #jobs then return false end
+    jobs, head = {}, 1
+    return true
+end
+
+-- UI and tooltips yield between batches. A synchronous query still returns
+-- a complete index, even if it arrives partway through a build.
+local function Continue()
+    if Step(BATCH) then
+        scheduled = false
+        ns.Fire("RecipesReady")
+    else
+        C_Timer.After(0.01, Continue)
+    end
+end
+
+function Crafters.Prepare()
+    if scheduled then return false end
+    if Step(BATCH) then return true end
+    scheduled = true
+    C_Timer.After(0.01, Continue)
+    return false
+end
+
+function Crafters.Index()
+    Step(math.huge)
     return recipeIndex
 end
 
-ns.On("DataChanged", function()
-    recipeIndex = nil
+-- Defer the comparison until somebody actually needs recipes. Most
+-- profile changes are unrelated, and several can arrive in one sync.
+local function MarkDirty() dirty = true end
+ns.On("DataChanged", MarkDirty)
+ns.On("RecordChanged", MarkDirty)
+ns.On("RosterUpdated", function()
+    rosterRevision = rosterRevision + 1
 end)
+
+local function Counts(entry, members)
+    if entry.revision == rosterRevision then return end
+    local count, online = 0, 0
+    for _, crafter in ipairs(entry.crafters) do
+        local member = members[crafter.guid]
+        crafter.online = member ~= nil and member.on == true
+        if member then
+            count = count + 1
+            if crafter.online then online = online + 1 end
+        end
+    end
+    entry.count, entry.online, entry.revision = count, online, rosterRevision
+end
 
 local function ByOnlineThenName(a, b)
     if a.online ~= b.online then
@@ -551,7 +665,8 @@ end
 -- "name" | "level" | "crafters", desc } }.
 function Crafters.Search(text, skillLine, limit, options)
     text = strtrim(text or ""):lower()
-    limit = limit or 200
+    local timer = ns.Perf.Start()
+    limit = math.max(0, limit or math.huge)
     options = options or {}
     local members = ns.Members()
     local class, level = Crafters.Me()
@@ -564,19 +679,8 @@ function Crafters.Search(text, skillLine, limit, options)
             entry.lower = name and name:lower() or nil
         end
         if (not skillLine or entry.sl == skillLine) and (text == "" or (entry.lower or entry.name:lower()):find(text, 1, true)) then
-            local count, online = 0, 0
-            for _, crafter in ipairs(entry.crafters) do
-                local member = members[crafter.guid]
-                crafter.online = member ~= nil and member.on == true
-                if member then
-                    count = count + 1
-                    if crafter.online then
-                        online = online + 1
-                    end
-                end
-            end
-            if count > 0 then
-                entry.count, entry.online = count, online
+            Counts(entry, members)
+            if entry.count > 0 then
                 entry.itemID = Crafters.ItemOf(recipeID)
                 local facts = entry.itemID and Crafters.ItemFacts(entry.itemID) or {}
                 entry.quality, entry.level = facts.quality, facts.level
@@ -612,6 +716,7 @@ function Crafters.Search(text, skillLine, limit, options)
     while #list > limit do
         table.remove(list)
     end
+    ns.Perf.Finish("Recipe search", timer)
     return list
 end
 

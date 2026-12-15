@@ -28,7 +28,8 @@ end
 -- Rebuilt from the cache when recipes change; unknown recipes are looked up
 -- a few at a time.
 function Tooltips.Build()
-    index = {}
+    if not ns.Crafters.Prepare() then return end
+    index, pending = {}, {}
     for recipeID in pairs(ns.Crafters.Index()) do
         local cached = ns.state.recipeItems[recipeID]
         if cached == nil then
@@ -55,16 +56,17 @@ function Tooltips.Step()
         count = count + 1
     end
     if #pending > 0 then
-        C_Timer.After(0.2, Tooltips.Step)
+        ns.Debounce("TooltipStep", 0.2, Tooltips.Step)
     end
 end
 
 -- Members who can craft an item: { { guid, online } }, online first.
 function Tooltips.CraftersOf(itemID)
+    if not ns.Crafters.Prepare() then return {} end
     if not index then
         Tooltips.Build()
     end
-    local recipes = index[itemID]
+    local recipes = index and index[itemID]
     if not recipes then
         return {}
     end
@@ -88,7 +90,7 @@ function Tooltips.CraftersOf(itemID)
 end
 
 local function OnItemTooltip(tooltip, data)
-    if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then
+    if ns.outside or (tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip) then
         return
     end
     local itemID = type(data) == "table" and Plain(data.id)
@@ -119,8 +121,10 @@ ns.On("Ready", function()
     end
     C_Timer.After(15, Tooltips.Build)
 end)
-ns.On("DataChanged", function()
+ns.On("RecipesChanged", function()
+    index, pending = nil, {}
     ns.Debounce("TooltipIndex", 10, function()
-        index = nil
+        if not index and not ns.outside then Tooltips.Build() end
     end)
 end)
+ns.On("RecipesReady", Tooltips.Build)
