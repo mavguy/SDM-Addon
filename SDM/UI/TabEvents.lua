@@ -8,7 +8,7 @@
 local _, ns = ...
 local UI = ns.UI
 local Lib = LibGuildSync
-local Events
+local Events = ns.Events
 
 local ROLE_COLOR = { "6fa8dc", "93c47d", "e06666" }
 
@@ -24,9 +24,14 @@ local function KindOptions()
     return options
 end
 
--- New event (item nil), or edit one.
-local function EditEvent(item)
+-- A copy uses the new-event flow with editable defaults.
+local function EditEvent(item, copyKey)
     local gig = item and item.gig
+    if copyKey then
+        local draft, why = Events.NextWeek(copyKey)
+        if not draft then ns.Print("%s", why) return end
+        gig = draft
+    end
     local now = Lib.Now()
     local clock = ns.Clock(gig and gig.at or (now + ns.DAY))
     local options = { ok = item and "Save" or "Create" }
@@ -54,7 +59,7 @@ local function EditEvent(item)
         ns.Calendar.Preload(item)
         options.onCancel = ns.Calendar.DoneEditing
     end
-    UI.Dialog(item and "Edit event" or "New event", {
+    UI.Dialog(item and "Edit event" or copyKey and "Copy to next week" or "New event", {
         { key = "title", label = "Title", width = 330, max = ns.LIMITS.title, default = gig and gig.ti },
         { key = "kind", label = "Kind", kind = "choice", options = KindOptions(), default = gig and gig.kd or 1 },
         { key = "day", label = "Day", kind = "date", default = { clock.year, clock.month, clock.day } },
@@ -68,7 +73,13 @@ local function EditEvent(item)
         if not item and at < Lib.Now() - 3600 then
             return false, "That time has already passed."
         end
-        local ok, key = Events.Save(item and item.key, { title = values.title, at = at, kind = values.kind, T = values.T, H = values.H, D = values.D, desc = values.desc })
+        local fields = { title = values.title, at = at, kind = values.kind, T = values.T, H = values.H, D = values.D, desc = values.desc }
+        local ok, key
+        if copyKey then
+            ok, key = Events.CreateCopy(copyKey, fields)
+        else
+            ok, key = Events.Save(item and item.key, fields)
+        end
         if not ok then
             return false, key
         end
@@ -115,6 +126,9 @@ local function RoleNote(item, lineup, role)
         return ("%d in"):format(count)
     end
     local mine = lineup.mine and lineup.mine.role == role and lineup.mine.status == ns.STATUS.yes
+    if mine and lineup.mine.waitPosition then
+        return "Waitlist #" .. lineup.mine.waitPosition
+    end
     if count >= cap and not mine then
         return ("%d/%d, waitlist"):format(count, cap)
     end
@@ -123,7 +137,6 @@ end
 
 -- Sign up for an event, or change or remove the sign-up.
 function UI.SignUpFor(item)
-    Events = ns.Events
     local me = ns.MyGUID()
     local lineup = Events.Lineup(item)
     local mine = lineup.mine
@@ -173,13 +186,13 @@ end
 local function Names(entries)
     local names = {}
     for _, entry in ipairs(entries) do
-        names[#names + 1] = ns.ColoredName(entry.guid)
+        local number = entry.waitPosition and ("#" .. entry.waitPosition .. " ") or ""
+        names[#names + 1] = number .. ns.ColoredName(entry.guid)
     end
     return #names > 0 and table.concat(names, ", ") or ns.Paint("grey", "nobody yet")
 end
 
 local function Build(panel)
-    Events = ns.Events
     local header = UI.Header(panel, "Events")
     header:SetPoint("TOPLEFT", 4, -2)
     local hint = UI.Text(panel, "GameFontHighlightSmall", "muted")
@@ -189,14 +202,26 @@ local function Build(panel)
         EditEvent(nil)
     end)
     panel.new:SetPoint("TOPRIGHT", -4, 0)
+    panel.copy = UI.Button(panel, "Copy to next week", 146, function()
+        if panel.selected then EditEvent(nil, panel.selected) end
+    end)
+    panel.copy:SetPoint("RIGHT", panel.new, "LEFT", -6, 0)
+    UI.Tip(panel.copy, "Copy to next week", "Review the new event before creating it. Sign-ups and attendance start empty.")
 
     panel.list = UI.List(panel, 44, function(row)
         row.title = UI.Text(row, "GameFontNormal")
         row.title:SetPoint("TOPLEFT", 6, -5)
-        row.title:SetPoint("RIGHT", -6, 0)
+        row.place = UI.Text(row, "GameFontHighlightSmall", "gold", "RIGHT")
+        row.place:SetPoint("TOPRIGHT", -5, -6)
+        row.place:SetWidth(84)
         row.title:SetWordWrap(false)
         row.when = UI.Text(row, "GameFontHighlightSmall", "grey")
-        row.when:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -4)
+        row.when:SetPoint("TOPLEFT", 6, -23)
+        row.when:SetPoint("TOPRIGHT", -5, -23)
+        row.when:SetWordWrap(false)
+        UI.Tip(row, function(self) return self.item.gig.ti end, function(self)
+            return ns.When(self.item.gig.at) .. " (" .. ns.TimeZoneLabel() .. ")"
+        end)
         row:SetScript("OnClick", function(self)
             panel.selected = self.item.key
             UI.Refresh()
@@ -205,13 +230,19 @@ local function Build(panel)
         local gig = item.gig
         local lineup = panel.summaries[item.key]
         local filled = lineup.filled
-        local title = gig.ti
-        if lineup.mine and lineup.mine.status == ns.STATUS.yes then
-            title = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t " .. title
-        elseif lineup.mine then
-            title = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t " .. title
+        local mine = lineup.mine
+        local waiting = mine and mine.waitPosition
+        local status = ""
+        if waiting then
+            status = "Waitlist #" .. waiting
+        elseif mine and mine.status == ns.STATUS.yes then
+            status = ns.Paint("acid", "You're in")
+        elseif mine and mine.status == ns.STATUS.maybe then
+            status = "Maybe"
         end
-        row.title:SetText(title)
+        row.place:SetText(status)
+        row.title:SetWidth(status ~= "" and 142 or 230)
+        row.title:SetText(gig.ti)
         local cap = (gig.T or 0) + (gig.H or 0) + (gig.D or 0)
         row.when:SetText(("%s · %s · %d%s"):format(ns.When(gig.at), ns.EVENT_KINDS[gig.kd] or "", filled, cap > 0 and ("/" .. cap) or " in"))
         UI.Shade(row, panel.selected == item.key)
@@ -268,6 +299,7 @@ local function Refresh(panel)
     end
     selected = selected or all[1]
     panel.selected = selected and selected.key
+    panel.copy:SetShown(Events.CanCopy(selected))
     panel.summaries = Events.Summaries(all)
     panel.list:SetItems(all, true)
     local d = panel.detail
@@ -332,13 +364,9 @@ local function Refresh(panel)
 
     local mine = lineup.mine
     if mine and mine.status ~= ns.STATUS.no then
-        local waiting
-        for i, entry in ipairs(lineup.wait[mine.role] or {}) do
-            if entry.guid == ns.MyGUID() then
-                waiting = i
-            end
-        end
-        d.you:SetText(("You: %s as %s%s"):format(Events.STATUS_NAMES[mine.status], RoleText(mine.role), waiting and ns.Paint("grey", " (waitlist #" .. waiting .. ")") or ""))
+        local status = mine.waitPosition and ("waitlist #" .. mine.waitPosition)
+            or (mine.status == ns.STATUS.yes and "You're in" or Events.STATUS_NAMES[mine.status])
+        d.you:SetText(RoleText(mine.role) .. " · " .. status)
     else
         d.you:SetText("")
     end

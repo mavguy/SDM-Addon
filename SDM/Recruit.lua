@@ -232,6 +232,7 @@ function Recruit.ResolveInviters()
             if guid then
                 join.g = guid
                 join.l0 = members[guid] and members[guid].l
+                Recruit.ForgetJoinIndex()
             end
         end
         if not join.ig then
@@ -451,7 +452,7 @@ ns.OnGameEvent("ENCOUNTER_END", function()
     ns.Debounce("ScanGroup", 3, ScanGroup)
 end)
 
--- The Fresh Monkey Board -----------------------------------------------------------------------------
+-- Join dates and Age --------------------------------------------------------------------------
 
 -- A Fresh Monkey is an Initiate: someone new, still in the Initiate rank.
 -- An alt never is one, whenever it joined: not a character in an alt rank,
@@ -460,59 +461,21 @@ local function CountsAsFresh(guid)
     return ns.IsInitiate(guid) and ns.IsMain(guid)
 end
 
--- The Initiates who joined in the last two weeks: { { guid, name, j, days,
--- inviter, ig, w, l0, level, online, lo, daysLeft, awarded } }.
-function Recruit.FreshMonkeys()
-    local list = {}
-    local now = Lib.Now()
-    local members = ns.Members()
-    for _, join in pairs(Recruit.Joins()) do
-        local member = join.g and members[join.g]
-        if member and join.j > now - FRESH_DAYS * ns.DAY and CountsAsFresh(join.g) then
-            local days = ns.Days(now - join.j)
-            list[#list + 1] = {
-                guid = join.g, name = join.n, j = join.j, days = days, inviter = join.inv, ig = join.ig, w = join.w,
-                l0 = join.l0, level = member.l, online = member.on, lo = member.lo,
-                daysLeft = math.max(0, ns.Coins.RECRUIT_DAYS - days),
-                awarded = ns.Coins.HasRecruitAward(join.g),
-            }
-        end
-    end
-    table.sort(list, function(a, b)
-        return a.j > b.j
-    end)
-    return list
-end
-
-function Recruit.IsFresh(guid)
-    if not CountsAsFresh(guid) then
-        return false
-    end
-    for _, join in pairs(Recruit.Joins()) do
-        if join.g == guid and join.j > Lib.Now() - ns.Coins.RECRUIT_DAYS * ns.DAY then
-            return true
-        end
-    end
-    return false
-end
-
--- Join dates and Age --------------------------------------------------------------------------
-
 -- When each member joined (their current membership), from the guild log or
 -- chat this account saw, else from what officers' addons share. A member who
 -- joined before SDM could see it has no date ("Join date unknown") until an
 -- officer sets one by hand.
-local joinIndex, joinFixes
+local joinIndex, joinFixes, joinDetails
 
 function Recruit.ForgetJoinIndex()
-    joinIndex, joinFixes = nil, nil
+    joinIndex, joinFixes, joinDetails = nil, nil, nil
 end
 
 local function JoinIndex()
     if joinIndex then
         return joinIndex
     end
-    joinIndex = {}
+    joinIndex, joinDetails = {}, {}
     for owner, record in pairs(ns.Records()) do
         if record.jt and ns.IsOfficer(owner) then
             for _, item in ipairs(record.jt) do
@@ -520,9 +483,13 @@ local function JoinIndex()
             end
         end
     end
-    for _, join in pairs(Recruit.Joins()) do
-        if join.g then
-            joinIndex[join.g] = join.j
+    for key, join in pairs(Recruit.Joins()) do
+        if join.g and (not joinDetails[join.g] or join.j > joinDetails[join.g].j) then
+            -- An officer may have seen a rejoin after our last guild log.
+            local left = ns.state.departures[key]
+            if not (left and left > join.j and (joinIndex[join.g] or 0) > left) then
+                joinIndex[join.g], joinDetails[join.g] = join.j, join
+            end
         end
     end
     return joinIndex
@@ -565,6 +532,118 @@ function Recruit.JoinedAt(guid)
     local fix = JoinFixes()[guid]
     return fix and fix.j > 0 and fix.j or nil
 end
+
+-- The Fresh Monkey Board ----------------------------------------------------------------------
+
+-- Use the same date as the Roster, including an officer's date for someone
+-- who joined before we installed SDM. Never manufacture an invite or award.
+local function FreshSince(guid, now, days)
+    local joined = Recruit.JoinedAt(guid)
+    if not joined or joined > now or joined <= now - days * ns.DAY or not CountsAsFresh(guid) then return end
+    local departed = ns.state.departures[Key(ns.NameOf(guid))]
+    if not departed or departed <= joined then return joined end
+end
+
+function Recruit.IsFresh(guid)
+    return FreshSince(guid, Lib.Now(), ns.Coins.RECRUIT_DAYS) ~= nil
+end
+
+function Recruit.GettingStarted()
+    local me = ns.MyGUID()
+    return CountsAsFresh(me) and (not Recruit.JoinedAt(me) or FreshSince(me, Lib.Now(), FRESH_DAYS) ~= nil)
+end
+
+-- Officers get a second task after a week, independent of the first greeting.
+-- Guild log timestamps can shift slightly on another reading of the same join.
+local function Task(joined, now)
+    return now - joined >= 7 * ns.DAY and "checkin" or "welcome"
+end
+
+local function Checklist(guid, joined)
+    local saved = ns.state.followups[guid]
+    if not saved or math.abs(saved.j - joined) > 60 then return end
+    local left = ns.state.departures[Key(ns.NameOf(guid))]
+    if not left or left <= saved.j then return saved end
+end
+
+-- The News tab only needs identities and dates. A summary should never have
+-- to build the coin ledger or load an officer's private checklist.
+function Recruit.RecentInitiates(since, through)
+    local list, now = {}, Lib.Now()
+    local function Add(guid, joined)
+        if since and (joined <= since or joined > through) then return end
+        if FreshSince(guid, now, FRESH_DAYS) then
+            list[#list + 1] = { guid = guid, name = ns.NameOf(guid), j = joined, expires = joined + FRESH_DAYS * ns.DAY }
+        end
+    end
+    local index = JoinIndex()
+    for guid, joined in pairs(index) do Add(guid, joined) end
+    for guid, fix in pairs(JoinFixes()) do
+        if not index[guid] then Add(guid, fix.j) end
+    end
+    table.sort(list, function(a, b)
+        if a.j ~= b.j then return a.j > b.j end
+        return a.guid < b.guid
+    end)
+    return list
+end
+
+function Recruit.FreshMonkeys()
+    local list, now, members = Recruit.RecentInitiates(), Lib.Now(), ns.Members()
+    local officer = ns.IsOfficer()
+    for _, item in ipairs(list) do
+        local member, join = members[item.guid], joinDetails[item.guid] or {}
+        item.days = ns.Days(now - item.j)
+        item.inviter, item.ig, item.w, item.l0 = join.inv, join.ig, join.w, join.l0
+        item.level, item.online, item.lo = member.l, member.on, member.lo
+        item.daysLeft = math.max(0, ns.Coins.RECRUIT_DAYS - item.days)
+        item.awarded = ns.Coins.HasRecruitAward(item.guid)
+        item.task = Task(item.j, now)
+        local saved = officer and Checklist(item.guid, item.j)
+        item.done = saved and saved[item.task]
+    end
+    return list
+end
+
+-- Recheck a recycled row before acting, including a rank change, a rejoin or
+-- the start of the second week while the board was open.
+local function CurrentTask(item)
+    if not item or not ns.ActiveGuild() or item.guid == ns.MyGUID() then return end
+    local now = Lib.Now()
+    local joined = FreshSince(item.guid, now, FRESH_DAYS)
+    if joined and joined == item.j and Task(joined, now) == item.task then
+        return ns.Members()[item.guid]
+    end
+end
+
+function Recruit.Greet(item)
+    local member = CurrentTask(item)
+    if not member or not member.on then return false end
+    local first = member.n:match("^%S+") or member.n
+    local text
+    if item.task == "checkin" then
+        text = "Hey " .. first .. ", how's your first week in Sonic Death Monkey been? Need help finding a group or signing up for events?"
+    else
+        text = "Welcome to Sonic Death Monkey, " .. first .. "! What do you like to run? I can help you find a group or answer questions about the guild."
+    end
+    return ns.OpenWhisper(member.n, text)
+end
+
+-- Local only. Opening a whisper tells us nothing about whether it was sent.
+function Recruit.MarkFollowUp(item)
+    if not ns.IsOfficer() or not CurrentTask(item) then return false end
+    local saved = Checklist(item.guid, item.j) or { j = item.j }
+    if (saved[item.task] or false) ~= (item.done or false) then return false end
+    if item.done then
+        saved[item.task] = nil
+    else
+        saved[item.task] = Lib.Now()
+    end
+    ns.state.followups[item.guid] = (saved.welcome or saved.checkin) and saved or nil
+    return true
+end
+
+-- Join date corrections -----------------------------------------------------------------------
 
 -- The officer who set this member's join date by hand; nil when SDM saw the
 -- join, or nobody set one.
@@ -786,6 +865,10 @@ end
 -- Starting ----------------------------------------------------------------------------------------------------
 
 ns.On("Ready", function()
+    local cutoff = Lib.Now() - FRESH_DAYS * ns.DAY
+    for guid, saved in pairs(ns.state.followups) do
+        if saved.j <= cutoff then ns.state.followups[guid] = nil end
+    end
     C_Timer.After(90, Recruit.PublishJoinDates)
     HookInvites()
     Recruit.AskLog()

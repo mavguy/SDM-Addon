@@ -270,6 +270,70 @@ function News.Feed(includeHidden)
     return items
 end
 
+-- The summary covers time away from the guild. Rebuild its contents as
+-- records arrive, but keep the same boundaries across /reload and quick
+-- character switches. A first login has no previous visit.
+ns.On("Ready", function()
+    local visit, now = ns.state.visit, ns.loginServerTime or Lib.Now()
+    if type(visit.left) == "number" and now - visit.left >= 300 then
+        visit.since, visit.through, visit.dismissed = visit.left, now, nil
+    end
+end)
+
+ns.OnGameEvent("PLAYER_LOGOUT", function()
+    if ns.ready and ns.HomeRoster() then ns.state.visit.left = Lib.Now() end
+end)
+
+function News.SinceLastVisit(feed)
+    local visit = ns.state.visit
+    if not ns.ActiveGuild() or visit.dismissed or type(visit.since) ~= "number" or type(visit.through) ~= "number"
+            or visit.since >= visit.through or visit.through > Lib.Now() then return nil end
+    local function New(t)
+        return t and t > visit.since and t <= visit.through
+    end
+    local summary = { posts = {}, polls = {}, events = {}, joined = {}, updates = {} }
+    local show = ns.settings.news.show
+    local now, refreshAt = Lib.Now()
+    local function Expires(at)
+        if at and at > now and (not refreshAt or at < refreshAt) then refreshAt = at end
+    end
+    -- Board.Visible checks officer permissions as well as expiry.
+    if show.post ~= "off" then
+        for _, item in ipairs(ns.Board.Visible()) do
+            if New(item.post.t) then
+                table.insert(summary.posts, item)
+                Expires(item.post.ex)
+            end
+        end
+    end
+    if show.poll ~= "off" then
+        for _, view in ipairs(ns.Polls.All()) do
+            if view.open and New(view.t) then
+                table.insert(summary.polls, view)
+                Expires(view.closeAt)
+            end
+        end
+    end
+    for _, item in ipairs(ns.Events.All()) do
+        if item.gig.at > now and New(item.gig.t) then
+            table.insert(summary.events, item)
+            Expires(item.gig.at)
+        end
+    end
+    if show.join ~= "off" then
+        summary.joined = ns.Recruit.RecentInitiates(visit.since, visit.through)
+        for _, recruit in ipairs(summary.joined) do Expires(recruit.expires) end
+    end
+    for _, item in ipairs(feed or News.Feed()) do
+        if item.kind ~= "post" and item.kind ~= "poll" and item.kind ~= "join" and show[item.kind] ~= "off" and New(item.t) then
+            table.insert(summary.updates, item)
+        end
+    end
+    for _, group in pairs(summary) do
+        if #group > 0 then return summary, refreshAt end
+    end
+end
+
 -- An item's link, or nil while the game hasn't loaded the item (it is asked
 -- for, and the window redraws once it arrives).
 local waiting = {}

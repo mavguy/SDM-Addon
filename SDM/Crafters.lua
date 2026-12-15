@@ -657,6 +657,31 @@ function Crafters.CraftersOf(entry)
     return list
 end
 
+-- Called by Ask. Look up the recipe and recipient again at click time,
+-- since either may have changed while the player was entering a quantity.
+function Crafters.Request(guid, recipeID, quantity)
+    if not ns.ActiveGuild() then return false, "Waiting for the roster." end
+    local member = ns.Members()[guid]
+    if not member or not member.on then return false, "That crafter is offline." end
+    if guid == ns.MyGUID() then return false, "That's your own recipe." end
+    local count = tonumber(quantity)
+    if not count or count < 1 or count > 999 or count ~= math.floor(count)
+            or (type(quantity) == "string" and not quantity:match("^%d+$")) then
+        return false, "Enter a quantity from 1 to 999."
+    end
+    if not Crafters.Prepare() then return false, "Recipes are still loading." end
+    local recipe = recipeIndex[recipeID]
+    for _, crafter in ipairs(recipe and recipe.crafters or {}) do
+        if crafter.guid == guid then
+            local name = Crafters.RecipeName(recipeID) or recipe.name
+            if not name then return false, "That recipe is still loading." end
+            local draft = ("Hi! Could you craft %d x %s for me? What should I bring?"):format(count, name)
+            return ns.OpenWhisper(member.n, draft)
+        end
+    end
+    return false, "That recipe is no longer available from this crafter."
+end
+
 -- Recipes the guild can make: { { recipeID, name, sl, prof, crafters, count
 -- (crafters in the guild), online (of them), itemID, quality, level, usable } }.
 -- options: { usable = only what this character can use, quality = only items

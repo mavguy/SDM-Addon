@@ -172,6 +172,43 @@ function UI.WhisperButton(parent, size)
     return button
 end
 
+-- Refresh a time-sensitive tab at its next deadline. A hidden tab has
+-- nothing to do until UI.Show refreshes it again.
+local function CancelRefresh(panel)
+    if panel.wakeTimer then panel.wakeTimer:Cancel() end
+    panel.wakeTimer, panel.wakeAt = nil, nil
+end
+
+function UI.RefreshAt(panel, at)
+    if panel.wakeAt == at then return end
+    CancelRefresh(panel)
+    if not at then return end
+    if not panel.wakeHook then
+        panel:HookScript("OnHide", CancelRefresh)
+        panel.wakeHook = true
+    end
+    panel.wakeAt = at
+    panel.wakeTimer = C_Timer.NewTimer(math.max(1, at - LibGuildSync.Now()), function()
+        panel.wakeTimer, panel.wakeAt = nil, nil
+        if panel:IsVisible() and UI.IsOpen() then UI.Refresh() end
+    end)
+end
+
+-- A short label stays on the button. Longer, row-specific text goes here.
+function UI.Tip(button, title, body)
+    button:HookScript("OnEnter", function(self)
+        local heading, detail = title, body
+        if type(heading) == "function" then heading = heading(self) end
+        if type(detail) == "function" then detail = detail(self) end
+        if not heading then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(heading, 1, 1, 1, 1, true)
+        if detail and detail ~= "" then GameTooltip:AddLine(detail, 0.86, 0.86, 0.82, true) end
+        GameTooltip:Show()
+    end)
+    button:HookScript("OnLeave", GameTooltip_Hide)
+end
+
 function UI.Check(parent, label, get, set)
     local check = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
     check:SetSize(24, 24)
@@ -849,15 +886,18 @@ function UI.Dialog(title, fields, onAccept, options)
         elseif field.kind == "time" then
             local hour24, minute = field.default[1], field.default[2]
             local hour12, half = hour24 % 12 == 0 and 12 or hour24 % 12, hour24 < 12 and "AM" or "PM"
+            local minuteOptions = MINUTES
             if minute % 15 ~= 0 then
-                minute = minute - minute % 15
+                -- Preserve an existing start time outside the usual quarter hours.
+                minuteOptions = { unpack(MINUTES) }
+                table.insert(minuteOptions, math.floor(minute / 15) + 2, { minute, (":%02d"):format(minute) })
             end
             widget = UI.Choice(dialog, 64, HOURS, function()
                 return hour12
             end, function(v)
                 hour12 = v
             end)
-            local minutes = Keep(UI.Choice(dialog, 70, MINUTES, function()
+            local minutes = Keep(UI.Choice(dialog, 70, minuteOptions, function()
                 return minute
             end, function(v)
                 minute = v

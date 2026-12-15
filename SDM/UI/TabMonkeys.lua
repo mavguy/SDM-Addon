@@ -38,32 +38,84 @@ local function Build(panel)
     local header = UI.Header(panel, "Fresh Monkey Board")
     header:SetPoint("TOPLEFT", 4, -2)
     local hint = UI.Text(panel, "GameFontHighlightSmall", "grey")
-    hint:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
+    hint:SetPoint("TOPLEFT", 4, -26)
     hint:SetText(("Initiates who joined in the last two weeks. Their inviter earns %s when they stay a week."):format(ns.MonkeyCoinsText(ns.Coins.RECRUIT_COINS)))
     panel.scout = UI.Button(panel, "Last group", 100, function()
         ns.Recruit.ShowLastRun()
     end)
     panel.scout:SetPoint("TOPRIGHT", -4, 0)
 
-    panel.fresh = UI.List(panel, 34, function(row)
+    panel.pending = UI.Button(panel, "", 150, function()
+        if not ns.IsOfficer() then return end
+        panel.pendingOnly = not panel.pendingOnly
+        panel.fresh.offset = 0
+        UI.Refresh()
+    end)
+    panel.pending:SetPoint("RIGHT", panel.scout, "LEFT", -6, 0)
+    UI.Tip(panel.pending, "Officer follow-ups", "Show outstanding welcomes and week-one check-ins. This checklist is private to your account.")
+
+    local start = UI.Panel(panel)
+    panel.start = start
+    start:SetPoint("TOPLEFT", 0, -44)
+    start:SetPoint("TOPRIGHT", 0, -44)
+    start:SetHeight(32)
+    local title = UI.Text(start, "GameFontHighlight", "acid")
+    title:SetPoint("LEFT", 10, 0)
+    title:SetText("Getting started")
+    start.profile = UI.Button(start, "My profile", 100, function() UI.ShowMember(ns.MyGUID()) end)
+    start.profile:SetPoint("LEFT", title, "RIGHT", 16, 0)
+    UI.Tip(start.profile, "My profile", "See your gear, professions and guild note.")
+    start.events = UI.Button(start, "Find an event", 116, function() UI.Show("events") end)
+    start.events:SetPoint("LEFT", start.profile, "RIGHT", 6, 0)
+    start.crafters = UI.Button(start, "Find a crafter", 116, function() UI.Show("crafters") end)
+    start.crafters:SetPoint("LEFT", start.events, "RIGHT", 6, 0)
+
+    panel.fresh = UI.List(panel, 38, function(row)
         row.name = UI.Text(row, "GameFontHighlight")
         row.name:SetPoint("TOPLEFT", 4, -4)
-        row.name:SetWidth(220)
+        row.name:SetWidth(300)
         row.name:SetWordWrap(false)
         row.info = UI.Text(row, "GameFontHighlightSmall", "grey")
         row.info:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
-        row.info:SetWidth(380)
+        row.info:SetWidth(516)
         row.info:SetWordWrap(false)
         row.coins = UI.Text(row, "GameFontHighlightSmall", "green", "RIGHT")
-        row.coins:SetPoint("RIGHT", -6, 0)
-        row.coins:SetWidth(230)
+        row.coins:SetPoint("TOPRIGHT", -178, -5)
+        row.coins:SetWidth(210)
         row.coins:SetWordWrap(false)
+        row.greet = UI.Button(row, "", 86, function()
+            if not ns.Recruit.Greet(row.item) then UI.Refresh() end
+        end)
+        UI.Tip(row.greet, function() return "Whisper " .. row.item.name end,
+            "Edit the draft in chat and press Enter to send it. They don't need SDM.")
+        row.mark = UI.Button(row, "", 70, function()
+            ns.Recruit.MarkFollowUp(row.item)
+            UI.Refresh()
+        end)
+        row.mark:SetPoint("RIGHT", -6, 0)
+        UI.Tip(row.mark, function()
+            return row.item.task == "welcome" and "Welcome" or "Week-one check-in"
+        end, function()
+            if row.item.done then
+                return "Marked done " .. ns.When(row.item.done) .. " on this account. Click to undo."
+            end
+            return "Mark this contact complete on your account. No message will be sent."
+        end)
         row:SetScript("OnClick", function(self)
             if UI.ShowMember then
                 UI.ShowMember(self.item.guid)
             end
         end)
     end, function(row, item)
+        local officer = ns.IsOfficer()
+        row.greet:ClearAllPoints()
+        row.greet:SetPoint("RIGHT", officer and -82 or -6, 0)
+        row.greet:SetText(item.task == "welcome" and "Welcome" or "Check in")
+        row.greet:SetShown(item.guid ~= ns.MyGUID())
+        row.greet:SetEnabled(item.online == true)
+        row.mark:SetShown(officer and item.guid ~= ns.MyGUID())
+        row.mark:SetText(item.done and "Undo" or "Done")
+        row.mark:SetSelected(item.done and true or false)
         local levels = item.l0 and item.level and item.level > item.l0 and ns.Paint("green", (" +%d levels"):format(item.level - item.l0)) or ""
         row.name:SetText(ns.ColoredName(item.guid) .. ns.Paint("grey", item.level and ("  " .. item.level) or "") .. levels)
         local by = item.inviter and ("invited by " .. item.inviter) or "inviter unknown"
@@ -78,10 +130,6 @@ local function Build(panel)
             row.coins:SetText(item.daysLeft > 0 and ("coins in %d day%s"):format(item.daysLeft, item.daysLeft == 1 and "" or "s") or "coins due")
         end
     end)
-    panel.fresh:SetPoint("TOPLEFT", 0, -40)
-    panel.fresh:SetPoint("RIGHT", 0, 0)
-    panel.fresh:SetHeight(200)
-    panel.fresh.emptyMessage = "No new Initiates in the last two weeks. Go invite someone great from your next pug!"
 
     local statsHeader = UI.Header(panel, "Recruiter stats")
     statsHeader:SetPoint("TOPLEFT", panel.fresh, "BOTTOMLEFT", 4, -10)
@@ -119,7 +167,29 @@ local function Build(panel)
 end
 
 local function Refresh(panel)
-    panel.fresh:SetItems(ns.Recruit.FreshMonkeys(), true)
+    local starting = ns.Recruit.GettingStarted()
+    panel.start:SetShown(starting)
+    panel.fresh:ClearAllPoints()
+    panel.fresh:SetPoint("TOPLEFT", 0, starting and -82 or -44)
+    panel.fresh:SetPoint("RIGHT", 0, 0)
+    panel.fresh:SetHeight(starting and 158 or 196)
+
+    local officer = ns.IsOfficer()
+    if not officer or panel.selected then panel.pendingOnly = false end
+    local all, pending, refreshAt = ns.Recruit.FreshMonkeys(), {}
+    for index, item in ipairs(all) do
+        local nextDay = item.j + (item.days + 1) * ns.DAY
+        if not refreshAt or nextDay < refreshAt then refreshAt = nextDay end
+        if officer and not item.done then pending[#pending + 1] = item end
+        if item.guid == panel.selected then panel.fresh.offset = index - 1 end
+    end
+    panel.selected = nil
+    UI.RefreshAt(panel, refreshAt)
+    panel.pending:SetShown(officer)
+    panel.pending:SetSelected(panel.pendingOnly)
+    panel.pending:SetText(panel.pendingOnly and ("Show all (%d)"):format(#all) or ("Follow-ups (%d)"):format(#pending))
+    panel.fresh.emptyMessage = panel.pendingOnly and "All caught up on this account." or "No new Initiates in the last two weeks."
+    panel.fresh:SetItems(panel.pendingOnly and pending or all, true)
     panel.stats:SetItems(ns.Recruit.Stats(), true)
     local top = ns.Recruit.MonthTop5()
     if #top > 0 then

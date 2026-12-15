@@ -140,32 +140,43 @@ local function Build(panel)
     panel.detail = d
     d.title = UI.Text(d, "GameFontNormalLarge", "white")
     d.title:SetPoint("TOPLEFT", 10, -10)
-    d.title:SetWidth(240)
+    d.title:SetWidth(210)
+    d.qty = UI.Input(d, 40, 3)
+    d.qty:SetPoint("TOPRIGHT", -14, -10)
+    d.qtyLabel = UI.Text(d, "GameFontHighlightSmall", "muted", "RIGHT")
+    d.qtyLabel:SetPoint("RIGHT", d.qty, "LEFT", -9, 0)
+    d.qtyLabel:SetText("Qty")
+    UI.Tip(d.qty, "Requested quantity", "How many items to ask for. Materials below are for one craft.")
     d.sub = UI.Text(d, "GameFontHighlightSmall", "grey")
     d.sub:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -4)
     d.sub:SetWidth(240)
-    d.list = UI.List(d, 26, function(row)
-        -- the whisper button is the game's chat icon: the word took the
-        -- room the skill needs ("174/225" used to wrap onto two lines)
+    d.list = UI.List(d, 34, function(row)
+        -- Keep a blank whisper available alongside the prefilled request.
         row.whisper = UI.WhisperButton(row, 22)
         row.whisper:SetPoint("RIGHT", -2, 0)
-        -- skill in its own column, so a long name doesn't push it out
-        row.skill = UI.Text(row, "GameFontHighlightSmall", "grey", "RIGHT")
-        row.skill:SetPoint("RIGHT", row.whisper, "LEFT", -8, 0)
-        row.skill:SetWidth(64)
-        row.skill:SetWordWrap(false)
+        row.ask = UI.Button(row, "Ask", 46, function()
+            if not row.item or not row.recipeID or not panel.selected or panel.selected.recipeID ~= row.recipeID
+                    or panel.lastText ~= (panel.search:GetText() or "") then return end
+            local ok, message = ns.Crafters.Request(row.item.guid, row.recipeID, d.qty:GetText())
+            if not ok and message then ns.Print("%s", message) end
+        end)
+        row.ask:SetPoint("RIGHT", row.whisper, "LEFT", -5, 0)
+        UI.Tip(row.ask, "Ask for a craft", "Open a whisper with this recipe and quantity. Edit it before sending.")
         row.name = UI.Text(row, "GameFontHighlight")
-        row.name:SetPoint("LEFT", 4, 0)
-        row.name:SetPoint("RIGHT", row.skill, "LEFT", -6, 0)
+        row.name:SetPoint("TOPLEFT", 4, -3)
+        row.name:SetPoint("TOPRIGHT", -81, -3)
         row.name:SetWordWrap(false)
+        row.skill = UI.Text(row, "GameFontHighlightSmall", "grey")
+        row.skill:SetPoint("TOPLEFT", 4, -18)
     end, function(row, crafter)
-        local text = ns.ColoredName(crafter.guid)
-        if not crafter.online then
-            text = ns.Paint("grey", ns.NameOf(crafter.guid))
-        end
-        row.name:SetText(text)
-        row.skill:SetText(crafter.rank and tostring(crafter.rank) or "")
-        row.whisper:SetName(ns.NameOf(crafter.guid))
+        local name = ns.NameOf(crafter.guid)
+        row.name:SetText(crafter.online and ns.ColoredName(crafter.guid) or ns.Paint("grey", name))
+        local skill = crafter.rank and ("Skill " .. crafter.rank) or ""
+        row.skill:SetText(skill .. (crafter.online and "" or "  ·  Offline"))
+        row.whisper:SetName(name)
+        row.recipeID = d.recipeID
+        row.ask:SetShown(row.recipeID ~= nil and crafter.guid ~= ns.MyGUID())
+        row.ask:SetEnabled(crafter.online)
     end)
     d.list:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", -2, -8)
     d.list:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -8, 8)
@@ -286,6 +297,11 @@ local function Refresh(panel)
     if ready then panel.selected = selected end
     panel.list:SetItems(items, keep)
 
+    local id = selected and selected.recipeID
+    if id and d.recipeID ~= id then d.qty:SetText("1") end
+    d.recipeID = id
+    d.qty:SetShown(id ~= nil)
+    d.qtyLabel:SetShown(id ~= nil)
     if selected and selected.recipeID then
         d.title:SetText(Colored(selected))
         local parts = { selected.prof or "" }

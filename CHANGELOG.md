@@ -3,6 +3,20 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 0.6.0 (2026-12-15)
+
+**Daily Word**
+- Daily, Weekly and Monthly combine linked characters under the main's name. The first completed game per realm day counts, including a loss. Long names have their own space above the score.
+- One game per realm day across linked accounts running 0.6.0. The first guess reserves the game through guild sync. A win or six misses closes it. Other characters on the same account can resume. Guesses stay private.
+- The limit depends on receiving the guild update. Older clients and disconnected or unlinked accounts can still start separate attempts.
+
+**Member experience**
+- **Since last visit** on News highlights new posts, polls, upcoming event changes, new Initiates and other activity. Choose a category to catch up or click **Done** to dismiss it.
+- **Ask** in Crafters opens an editable whisper with the recipe and quantity. Press Enter to send it.
+- Events show numbered waitlists by role. With reminders enabled, SDM tells you when a spot opens for you while online.
+- **Copy to next week** gives event creators and officers an editable draft. Sign-ups, attendance and calendar replies stay with the original event.
+- Fresh Monkeys adds profile, event and crafting shortcuts for Initiates. **Welcome** and **Check in** open editable whispers. Officers get a private checklist for greetings and week-one follow-ups.
+
 ## 0.5.10 (2026-12-14)
 
 **Daily Word**

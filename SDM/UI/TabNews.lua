@@ -35,6 +35,62 @@ local function ShowItem(row)
     end
 end
 
+local groups = {
+    { "posts", "post", 82, "Read the new posts." },
+    { "polls", "poll", 80, "Open a new poll. Unanswered polls come first." },
+    { "events", "event", 126, "Open the next new or changed event." },
+    { "joined", "new", 84, "Open Fresh Monkeys to meet the new Initiates." },
+    { "updates", "update", 94, "Show just the new activity. Click again for the full feed." },
+}
+
+local function OpenGroup(panel, id)
+    -- Recheck visibility if the player's rank or the selected item changed.
+    local summary = ns.News.SinceLastVisit()
+    local items = summary and summary[id]
+    if not items or not items[1] then UI.Refresh() return end
+    if id == "posts" then
+        UI.ShowBoardCard(items, true)
+    elseif id == "polls" then
+        for _, poll in ipairs(items) do
+            if poll.mine == 0 then return UI.ShowPoll(poll.key) end
+        end
+        UI.ShowPoll(items[1].key)
+    elseif id == "events" then
+        UI.ShowEvent(items[1].key)
+    elseif id == "joined" then
+        UI.Show("monkeys", items[1].guid)
+    else
+        panel.updatesOnly = not panel.updatesOnly
+        panel.list.offset = 0
+        UI.Refresh()
+    end
+end
+
+local function Summary(panel)
+    local strip = UI.Panel(panel)
+    strip:SetPoint("TOPLEFT", 0, -30)
+    strip:SetPoint("TOPRIGHT", 0, -30)
+    strip:SetHeight(36)
+    local title = UI.Text(strip, "GameFontHighlightSmall", "muted")
+    title:SetPoint("LEFT", 10, 0)
+    title:SetText("Since last visit")
+    strip.buttons = {}
+    for _, group in ipairs(groups) do
+        local id, width, tip = group[1], group[3], group[4]
+        local button = UI.Button(strip, "", width, function() OpenGroup(panel, id) end)
+        UI.Tip(button, "Since last visit", function(self) return self.detail or tip end)
+        strip.buttons[id] = button
+    end
+    strip.done = UI.Button(strip, "Done", 58, function()
+        ns.state.visit.dismissed = true
+        panel.list.offset = 0
+        UI.Refresh()
+    end)
+    strip.done:SetPoint("RIGHT", -6, 0)
+    UI.Tip(strip.done, "Hide this summary", "Leaves the full news feed and unread posts alone.")
+    return strip
+end
+
 local function Build(panel)
     -- No line under the title (few words, 0.5.9): what a click does is in each
     -- row's tooltip, and the feed shows what it holds.
@@ -45,6 +101,7 @@ local function Build(panel)
     end)
     options:SetPoint("TOPRIGHT", -4, 0)
 
+    panel.summary = Summary(panel)
     panel.list = UI.List(panel, 34, function(row)
         row.icon = UI.Icon(row, 26)
         row.icon:SetPoint("LEFT", 4, 0)
@@ -107,7 +164,45 @@ local function Build(panel)
 end
 
 local function Refresh(panel)
-    panel.list:SetItems(ns.News.Feed(), true)
+    local feed = ns.News.Feed()
+    local summary, refreshAt = ns.News.SinceLastVisit(feed)
+    UI.RefreshAt(panel, refreshAt)
+    local strip = panel.summary
+    strip:SetShown(summary ~= nil)
+    if not summary or #summary.updates == 0 then panel.updatesOnly = false end
+    if summary then
+        local x = 116
+        for _, group in ipairs(groups) do
+            local id, label, width, tip = unpack(group)
+            local button, items = strip.buttons[id], summary[id]
+            button:SetShown(#items > 0)
+            if #items > 0 then
+                button:ClearAllPoints()
+                button:SetPoint("LEFT", x, 0)
+                x = x + width + 6
+                local text = #items .. " " .. label .. ((#items == 1 or id == "joined") and "" or "s")
+                button.detail = tip
+                if id == "events" then
+                    local gig = items[1].gig
+                    if #items == 1 then
+                        local clock = ns.Clock(gig.at)
+                        text = (ns.EVENT_KINDS[gig.kd] or "Event") .. " · " .. ns.FormatClock(clock.hour, clock.min)
+                    end
+                    button.detail = gig.ti .. "\n" .. ns.When(gig.at) .. " (" .. ns.TimeZoneLabel() .. ")"
+                end
+                button:SetText(text)
+                button:SetSelected(id == "updates" and panel.updatesOnly)
+            end
+        end
+    end
+    local top = summary and -72 or -30
+    if panel.listTop ~= top then
+        panel.listTop = top
+        panel.list:ClearAllPoints()
+        panel.list:SetPoint("TOPLEFT", 0, top)
+        panel.list:SetPoint("BOTTOMRIGHT", 0, 0)
+    end
+    panel.list:SetItems(panel.updatesOnly and summary.updates or feed, true)
 end
 
 UI.RegisterTab("news", "News", Build, Refresh)

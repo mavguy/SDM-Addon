@@ -221,8 +221,39 @@ local function Slots(gig)
     return { gig.T or 0, gig.H or 0, gig.D or 0 }
 end
 
+local function Before(at, guid, otherTime, otherGUID)
+    return at < otherTime or (at == otherTime and guid < otherGUID)
+end
+
+-- Compute just my place for the event list and reminders. The order is
+-- independent of the cap and survives a change to the number of slots.
+local function MyPlace(group, caps)
+    local me = ns.MyGUID()
+    local vote = group and group.votes[me]
+    if not vote then return end
+    local entry = Entry(me, vote)
+    local cap = caps[entry.role]
+    if entry.status == ns.STATUS.yes and cap and cap > 0 and group.counts[entry.role] > cap then
+        if not group.place then
+            local place = 1
+            for guid, other in pairs(group.votes) do
+                if other.r == entry.role and other.s == ns.STATUS.yes and Before(other.t, guid, entry.t, me) then
+                    place = place + 1
+                end
+            end
+            group.place = place
+        end
+        if group.place > cap then entry.waitPosition = group.place - cap end
+    end
+    return entry
+end
+
+function Events.MyPlace(item)
+    return MyPlace(Signups()[item.key], Slots(item.gig))
+end
+
 function Events.Summaries(items)
-    local rows, me, summaries = Signups(), ns.MyGUID(), {}
+    local rows, summaries = Signups(), {}
     for _, item in ipairs(items) do
         local group, caps, filled = rows[item.key], Slots(item.gig), 0
         if group then
@@ -231,8 +262,7 @@ function Events.Summaries(items)
                 filled = filled + (cap == 0 and n or math.min(cap, n))
             end
         end
-        local vote = group and group.votes[me]
-        summaries[item.key] = { filled = filled, mine = vote and Entry(me, vote) }
+        summaries[item.key] = { filled = filled, mine = MyPlace(group, caps) }
     end
     return summaries
 end
@@ -271,16 +301,14 @@ function Events.Lineup(item)
     local caps = Slots(item.gig)
     for role = 1, 3 do
         table.sort(yes[role], function(a, b)
-            if a.t ~= b.t then
-                return a.t < b.t
-            end
-            return a.guid < b.guid
+            return Before(a.t, a.guid, b.t, b.guid)
         end)
         for i, entry in ipairs(yes[role]) do
             -- a role with no slots set takes everyone
             if caps[role] == 0 or i <= caps[role] then
                 table.insert(lineup.slots[role], entry)
             else
+                entry.waitPosition = i - caps[role]
                 table.insert(lineup.wait[role], entry)
             end
         end
@@ -361,6 +389,37 @@ local function OfficerChange(item, values, removed)
     table.insert(record.eo, change)
     ns.Touch(record, "E")
     return true, item.key
+end
+
+-- Only copy the visible schedule and description. Never carry the original
+-- key, calendar links, officer changes, sign-ups or attendance into a draft.
+function Events.CanCopy(item)
+    return Events.CanEdit(item) and ns.IsMemberPlus() and ns.ActiveGuild()
+end
+
+function Events.NextWeek(key)
+    local item = Events.Find(key)
+    if not Events.CanCopy(item) then return nil, "You can't copy this event." end
+    local gig = item.gig
+    local clock = ns.Clock(gig.at)
+    local day = date("!*t", ns.UTCTime(clock.year, clock.month, clock.day) + 7 * ns.DAY)
+    return {
+        ti = gig.ti, kd = gig.kd, d = gig.d, T = gig.T, H = gig.H, D = gig.D,
+        at = ns.MakeTime(day.year, day.month, day.day, clock.hour, clock.min),
+    }
+end
+
+function Events.CreateCopy(key, fields)
+    if not Events.CanCopy(Events.Find(key)) then return false, "You can't copy this event." end
+    local copy, err = Fields(fields)
+    if not copy then return false, err end
+    if copy.at <= Lib.Now() then return false, "Pick a future date and time." end
+    for _, item in ipairs(Events.All()) do
+        if item.gig.ti:lower() == copy.ti:lower() and math.floor(item.gig.at / 60) == math.floor(copy.at / 60) then
+            return false, "That event is already scheduled at that time."
+        end
+    end
+    return Events.Save(nil, fields)
 end
 
 -- Creates an event (key nil) or edits one (its key: ours, or anyone's for
@@ -563,24 +622,67 @@ end
 -- Reminders ------------------------------------------------------------------------------------
 
 local reminded = {}
+local previous
+
+-- Only announce a transition we have actually observed in this session.
+-- Delay until the profile sync is quiet so a partial lineup cannot promote us.
+local function CheckMoves()
+    if not settled or not ns.ActiveGuild() then return end
+    if ns.Sync.Describe() ~= Lib.TextsFor(ns)["idle"] then
+        ns.Debounce("CheckEventMoves", 5, CheckMoves)
+        return
+    end
+    local current, now = {}, Lib.Now()
+    local answers = Events.Mine()
+    if next(answers) then
+        for _, item in ipairs(Events.All()) do
+            local key = item.key
+            if item.gig.at > now and answers[key] and answers[key].status == ns.STATUS.yes then
+                local mine = Events.MyPlace(item)
+                current[key] = mine
+                local old = previous and previous[key]
+                if old and old.waitPosition and mine and not mine.waitPosition
+                        and old.role == mine.role and old.t == mine.t and ns.settings.gigs.reminders then
+                    ns.Print("You're in! %s · %s · %s", ns.Paint("acid", item.gig.ti), Events.ROLE_NAMES[mine.role], ns.When(item.gig.at))
+                end
+            end
+        end
+    end
+    previous = current
+end
+
+for _, event in ipairs({ "DataChanged", "RosterUpdated" }) do
+    ns.On(event, function()
+        if settled then ns.Debounce("CheckEventMoves", 3, CheckMoves) end
+    end)
+end
+ns.On("LeftHome", function()
+    previous, settled = nil, false
+end)
 
 function Events.CheckReminders(atLogin)
     if not ns.ready or not ns.settings.gigs.reminders then
         return
     end
     local now, answers = Lib.Now(), Events.Mine()
+    if not next(answers) then return end
     for _, item in ipairs(Events.All()) do
         local gig = item.gig
         if not gig.cx and gig.at > now then
             local mine = answers[item.key]
-            if mine and mine.status ~= ns.STATUS.no then
-                if atLogin and gig.at - now < ns.DAY and not reminded[item.key .. ":login"] then
+            local login = atLogin and gig.at - now < ns.DAY and not reminded[item.key .. ":login"]
+            local soon = gig.at - now <= REMIND_BEFORE and not reminded[item.key .. ":soon"]
+            if (login or soon) and mine and mine.status ~= ns.STATUS.no then
+                local place = Events.MyPlace(item)
+                local wait = place and place.waitPosition and ("Waitlist #" .. place.waitPosition)
+                if login then
                     reminded[item.key .. ":login"] = true
-                    ns.Print("Event coming up: %s, %s (%s, %s).", ns.Paint("acid", gig.ti), ns.When(gig.at), Events.ROLE_NAMES[mine.role], Events.STATUS_NAMES[mine.status])
+                    ns.Print("Event coming up: %s, %s (%s, %s).", ns.Paint("acid", gig.ti), ns.When(gig.at), Events.ROLE_NAMES[mine.role], wait or Events.STATUS_NAMES[mine.status])
                 end
-                if gig.at - now <= REMIND_BEFORE and not reminded[item.key .. ":soon"] then
+                if soon then
                     reminded[item.key .. ":soon"] = true
                     local text = ("%s starts in %d min."):format(ns.Paint("acid", gig.ti), math.max(1, math.floor((gig.at - now) / 60)))
+                    if wait then text = text .. " " .. wait end
                     if ns.UI and ns.UI.Toast then
                         ns.UI.Toast(ns.MEDIA .. "Tabard64", text)
                     end
@@ -617,6 +719,7 @@ local function Settle()
     end
     settled = true
     TidyOwn()
+    CheckMoves()
 end
 
 ns.On("HomeReady", function()

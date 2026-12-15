@@ -127,6 +127,11 @@ events:SetScript("OnEvent", function(_, event, name)
         if started and ns.Coins.syncStatus.pending > 0 then
             F.Data.OwnState().sentFP = nil
         end
+        -- Logging out immediately after a guess can discard its queued
+        -- announcement. Let the next login resend the current record.
+        if started and G.Comm.QueueSize() > 0 then
+            G.Data.OwnState().sentFP = nil
+        end
         ns.Data.PackForSave(ns.db)
         F.Data.PackForSave(F.db)
         P.Data.PackForSave(P.db)

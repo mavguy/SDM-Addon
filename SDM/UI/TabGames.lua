@@ -15,7 +15,7 @@ local C = ns.COLORS
 local Games
 
 local TILE, GAP = 46, 6
-local SIDE = 300 -- the leaderboard's width
+local SIDE = 366 -- leaves room for a full Forever name above the score
 
 -- A tile by its mark (2 in place, 1 elsewhere, 0 not there): its fill, the
 -- fill's strength, its border and its letter. The two bright fills carry a
@@ -55,11 +55,15 @@ local function Keys(known, from, to)
 end
 
 local function Refresh(panel)
+    -- The first build can happen while the parent window is already visible.
+    if not panel.clock then panel.clock = C_Timer.NewTicker(5, panel.checkDay) end
     local state = Games.State()
     if panel.lastDay and panel.lastDay ~= state.d and panel.box:GetText() ~= "" then
         panel.box:SetText("")
     end
-    local over = Games.Over(state)
+    local reason = Games.LockReason(state)
+    panel.reason = reason
+    local over = reason ~= nil or state.won or #state.g >= Games.TRIES
     local rows = Games.Rows(state)
     local typed = over and "" or Games.Clean(panel.box:GetText())
     for r = 1, Games.TRIES do
@@ -78,7 +82,10 @@ local function Refresh(panel)
     panel.box:SetShown(not over)
     panel.guess:SetShown(not over)
     panel.guess:SetEnabled(#typed == Games.LETTERS)
-    panel.answer:SetText(over and not state.won and Games.Reveal(state) or "")
+    if panel.answer.SetFontObject then
+        panel.answer:SetFontObject(reason and "GameFontHighlight" or "GameFontNormalLarge")
+    end
+    panel.answer:SetText(reason or (over and not state.won and Games.Reveal(state) or ""))
     local known = Games.Letters(state)
     panel.keys:SetText(Keys(known, 65, 77) .. "\n" .. Keys(known, 78, 90))
     local board = Games.Board(nil, state.d, panel.period)
@@ -161,6 +168,7 @@ local function Build(panel)
     -- after six misses: the day's letters, where the box was
     panel.answer = UI.Text(game, "GameFontNormalLarge", "gold", "CENTER")
     panel.answer:SetPoint("TOP", board, "BOTTOM", 0, -16)
+    panel.answer:SetWidth(320)
     -- the alphabet, each letter in the colour of what the tries have told
     panel.keys = UI.Text(game, "GameFontNormalLarge", "white", "CENTER")
     panel.keys:SetPoint("TOP", board, "BOTTOM", 0, -50)
@@ -179,7 +187,8 @@ local function Build(panel)
         { "month", "Monthly", "Since the first of the month" },
     }) do
         local id, label, tip = unpack(spec)
-        local button = UI.FlatButton(side, label, 90, 24, function()
+        local width = math.floor((SIDE - 30) / 3)
+        local button = UI.FlatButton(side, label, width, 24, function()
             panel.period = id
             for key, other in pairs(panel.periods) do
                 other:SetSelected(key == id)
@@ -187,36 +196,52 @@ local function Build(panel)
             Refresh(panel)
         end)
         panel.periods[id] = button
-        button:SetPoint("TOPLEFT", 10 + (i - 1) * 95, -10)
+        button:SetPoint("TOPLEFT", 10 + (i - 1) * (width + 5), -10)
         button:SetSelected(id == panel.period)
         button:HookScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText(tip)
             if id ~= "day" then
                 GameTooltip:AddLine("Most wins, then fewest total tries, then earliest finish.", nil, nil, nil, true)
-                GameTooltip:AddLine("Only your first win each day counts, including linked alts.", nil, nil, nil, true)
             end
+            GameTooltip:AddLine("One game a day across linked accounts. Scores use your main's name.", nil, nil, nil, true)
             GameTooltip:Show()
         end)
         button:HookScript("OnLeave", GameTooltip_Hide)
     end
     panel.range = UI.Text(side, "GameFontHighlightSmall", "muted", "CENTER")
     panel.range:SetPoint("TOP", 0, -40)
-    panel.list = UI.List(side, 24, function(row)
+    panel.list = UI.List(side, 42, function(row)
         row.place = UI.Text(row, "GameFontHighlightSmall", "muted", "RIGHT")
         row.place:SetPoint("LEFT", 2, 0)
-        row.place:SetWidth(26)
+        row.place:SetWidth(28)
         row.name = UI.Text(row, "GameFontHighlight")
-        row.name:SetPoint("LEFT", 30, 0)
-        row.name:SetPoint("RIGHT", -134, 0)
-        row.name:SetWordWrap(false)
-        row.tries = UI.Text(row, "GameFontHighlightSmall", "white", "RIGHT")
-        row.tries:SetPoint("RIGHT", -6, 0)
-        row.tries:SetWidth(126)
+        row.name:SetPoint("TOPLEFT", 38, -4)
+        row.name:SetPoint("TOPRIGHT", -4, -4)
+        if row.name.SetMaxLines then row.name:SetMaxLines(2) end
+        if row.name.SetNonSpaceWrap then row.name:SetNonSpaceWrap(true) end
+        row.tries = UI.Text(row, "GameFontHighlightSmall", "muted")
+        row.tries:SetPoint("BOTTOMLEFT", 38, 3)
+        row.tries:SetPoint("BOTTOMRIGHT", -4, 3)
         row.tries:SetWordWrap(false)
+        row:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(ns.NameOf(self.item.person), 1, 1, 1, 1, true)
+            GameTooltip:AddLine(self.tries:GetText())
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", GameTooltip_Hide)
     end, function(row, entry, index)
         row.place:SetText(index)
-        row.name:SetText(ns.ColoredName(entry.guid))
+        -- Try the full-size font first, even on a recycled row. Very wide
+        -- first names and surnames can use both lines above the score.
+        row.name:SetText(ns.ColoredName(entry.person))
+        if row.name.IsTruncated then
+            row.name:SetWordWrap(false)
+            row.name:SetFontObject("GameFontHighlight")
+            if row.name:IsTruncated() then row.name:SetFontObject("GameFontHighlightSmall") end
+        end
+        row.name:SetWordWrap(true)
         local tries = entry.n == 1 and "1 try" or (entry.n .. " tries")
         local wins = entry.wins == 1 and "1 win" or (entry.wins .. " wins")
         row.tries:SetText(panel.period == "day" and tries or (wins .. " · " .. tries))
@@ -226,10 +251,15 @@ local function Build(panel)
     panel.list:SetPoint("TOPLEFT", 6, -60)
     panel.list:SetPoint("BOTTOMRIGHT", -6, 6)
     panel.list.emptyMessage = "Nobody yet."
-    C_Timer.NewTicker(15, function()
-        if panel:IsVisible() and UI.IsOpen() and panel.lastDay ~= ns.Daily.Today() then
+    panel.checkDay = function()
+        if panel:IsVisible() and UI.IsOpen() and (panel.lastDay ~= ns.Daily.Today()
+                or panel.reason ~= Games.LockReason(Games.State())) then
             Refresh(panel)
         end
+    end
+    panel:SetScript("OnHide", function()
+        if panel.clock then panel.clock:Cancel() end
+        panel.clock = nil
     end)
 end
 

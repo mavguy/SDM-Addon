@@ -4,15 +4,16 @@
 -- 0.5.9: an older SDM doesn't listen on it, and a result never resends
 -- anything else. A member's record holds their own results, newest first:
 --   sc  { { g = game, d = the day (Daily.Today), n = tries, t = when } }
--- one for a game on a day, written when the game is won.
+-- one per game per day. Daily Word also records an attempt without its letters.
 --
 -- Game 1: five letters, six tries, the same for the whole guild on a day
 -- (Daily.Deal). A try is marked letter by letter: 2 in its place, 1 elsewhere,
 -- 0 not there (a letter counts as often as it is there). Any five letters are
--- a try. Progress is kept for the account (ns.state.daily), so an alt doesn't
--- get a second go; the result goes into the record of the character that won.
+-- a try. Progress is private to this account (ns.state.daily). An attempt
+-- marker locks linked accounts once it arrives through guild sync. A win
+-- goes into the record of the character that finished it.
 --
--- The first win of a main or linked alt counts each realm day. Weekly
+-- The first finish of a main or linked alt counts each realm day. Weekly
 -- and monthly boards rank wins, total tries, then the time of the last win.
 local _, ns = ...
 local Lib = LibGuildSync
@@ -29,6 +30,9 @@ local MAX_GAME = 31      -- the game numbers a record may hold (room for games t
 local MAX_TRIES = 250
 local MAX_RESULTS = 60
 local KEEP_DAYS = 31     -- a full calendar month, within the 0.5.9 record limit
+-- 0.5.9 and 0.5.10 preserve these values while relaying a game record,
+-- but exclude anything over six tries from their Daily Word boards.
+local STARTED, FINISHED = 249, 250
 local FORMAT = 1
 
 Pack.LIMITS = { text = 48, list = 10 }
@@ -175,7 +179,7 @@ function Games.Marks(try, target)
 end
 
 -- Today's game for this account: { d = the day, g = { the tries so far },
--- won, by = the character that won }. A new day starts a new one.
+-- owner = starter, won, by = finisher }. A new day starts a new one.
 function Games.State()
     local day = Daily.Today()
     local all = ns.state.daily
@@ -187,8 +191,81 @@ function Games.State()
     return state
 end
 
-function Games.Over(state)
+local function FinishedHere(state)
     return state.won == true or #state.g >= Games.TRIES
+end
+
+-- Only share that a game has started or finished. Guesses stay in the
+-- account's saved state. A local character switch can resume that state.
+local play
+local function LinkedPlay(day)
+    local me = ns.MyGUID()
+    local person = ns.MainOf(me)
+    if play and play.d == day and play.person == person then return play end
+    local members = ns.Members()
+    play = { d = day, person = person }
+    for guid, record in pairs(Records()) do
+        if members[guid] and record.sc and #record.sc > 0 and ns.MainOf(guid) == person then
+            for _, result in ipairs(record.sc) do
+                if result.g == Games.FIVE and result.d == day
+                        and (result.n <= Games.TRIES or result.n == STARTED or result.n == FINISHED) then
+                    -- A finished game always closes the day. If starts cross
+                    -- in flight, only the first character may keep playing.
+                    local done = result.n ~= STARTED
+                    if not play.guid or (done and not play.done) or (done == play.done and
+                            (result.t < play.t or (result.t == play.t and guid < play.guid))) then
+                        play.guid, play.t, play.done = guid, result.t, done
+                    end
+                end
+            end
+        end
+    end
+    return play
+end
+
+-- LibGuildSync staggers its first hello (2 seconds plus 8-15 seconds).
+-- Once it has started, wait out the initial transfers of both character
+-- links and game results. Later syncs must not interrupt normal play.
+local checkingLinks, checkingScores
+local function CheckLogin()
+    if not ns.ready then return end
+    if checkingLinks and ns.Sync.Describe() == Lib.TextsFor(ns)["idle"] then checkingLinks = false end
+    if checkingScores and G.Sync.Describe() == Lib.TextsFor(G)["idle"] then checkingScores = false end
+    if checkingLinks or checkingScores then
+        ns.Debounce("CheckDailySync", 2, CheckLogin)
+    else
+        ns.Fire("GamesChanged")
+    end
+end
+
+ns.On("HomeReady", function()
+    checkingLinks, checkingScores = true, true
+    ns.Debounce("CheckDailySync", 18, CheckLogin)
+end)
+
+function Games.LockReason(state)
+    if FinishedHere(state) then return nil end
+    if not ns.ActiveGuild() then return "Waiting for the guild roster" end
+    local found = LinkedPlay(state.d)
+    if found.guid then
+        if found.done then return "Already played today" end
+        if #state.g == 0 or state.owner ~= found.guid then
+            return "Started on " .. ns.NameOf(found.guid)
+        end
+    end
+    if #state.g == 0 then
+        -- Let login sync bring in plays from other accounts before starting.
+        if G.Comm.IsPaused() or ns.Try(C_ChatInfo.InChatMessagingLockdown) then
+            return "Waiting for guild sync"
+        end
+        if checkingLinks or checkingScores then
+            return "Checking today's game"
+        end
+    end
+end
+
+function Games.Over(state)
+    return FinishedHere(state) or Games.LockReason(state) ~= nil
 end
 
 -- The tries so far with their marks: { { try = "ABCDE", marks = { ... } } }.
@@ -215,13 +292,13 @@ end
 
 -- The day's letters, once the game is over (to show after six misses).
 function Games.Reveal(state)
-    return Games.Over(state) and Daily.Deal(Games.FIVE, state.d) or nil
+    return FinishedHere(state) and Daily.Deal(Games.FIVE, state.d) or nil
 end
 
 local cache
 
 function Games.Invalidate()
-    cache = nil
+    cache, play = nil, nil
 end
 
 -- Writes a result into our record: one for a game on a day.
@@ -231,9 +308,12 @@ function Games.Publish(game, day, tries)
         return false
     end
     record.sc = record.sc or {}
-    for _, result in ipairs(record.sc) do
+    for i, result in ipairs(record.sc) do
         if result.g == game and result.d == day then
-            return false
+            -- A start can become a score or a loss. Never rewrite a finish.
+            if game ~= Games.FIVE or result.n ~= STARTED or tries == STARTED then return false end
+            table.remove(record.sc, i)
+            break
         end
     end
     table.insert(record.sc, 1, { g = game, d = day, n = tries, t = Lib.Now() })
@@ -252,10 +332,20 @@ function Games.Try(text)
     if Games.Over(state) or #try ~= Games.LETTERS then
         return false
     end
+    state.owner = state.owner or ns.MyGUID()
     state.g[#state.g + 1] = try
+    local score
     if try == Daily.Deal(Games.FIVE, state.d) then
         state.won, state.by = true, ns.MyGUID()
-        Games.Publish(Games.FIVE, state.d, #state.g)
+        score = #state.g
+    elseif #state.g == Games.TRIES then
+        state.by, score = ns.MyGUID(), FINISHED
+    elseif #state.g == 1 then
+        score = STARTED
+    end
+    if score and Games.Publish(Games.FIVE, state.d, score) then
+        -- Send the marker or result immediately. Never send the letters.
+        G.Sync.BroadcastOwn()
     end
     ns.Fire("GamesChanged")
     return true
@@ -271,7 +361,8 @@ function Games.PeriodStart(period, day)
     return day
 end
 
--- Count the first win per main per realm day, even across linked accounts.
+-- Pick one finish per main and realm day. If two accounts played before
+-- their first sync, a later win cannot replace an earlier loss.
 function Games.Board(game, day, period)
     game, day, period = game or Games.FIVE, day or Daily.Today(), period or "day"
     local key = game .. ":" .. day .. ":" .. period
@@ -294,22 +385,26 @@ function Games.Board(game, day, period)
     for person, group in pairs(groups) do
         -- Processing lower GUIDs first breaks same-second ties consistently.
         if #group > 1 then table.sort(group) end
-        local winner
         for _, guid in ipairs(group) do
             for _, result in ipairs(records[guid].sc) do
                 local d = result.d
-                if result.g == game and d >= start and d <= day and (game ~= Games.FIVE or result.n <= Games.TRIES)
+                if result.g == game and d >= start and d <= day
+                        and (game ~= Games.FIVE or result.n <= Games.TRIES or result.n == FINISHED)
                         and (not first[d] or result.t < first[d].t) then
-                    first[d], winner = result, guid
+                    first[d] = result
                 end
             end
         end
-        if winner then
+        if next(first) then
             local wins, tries, last = 0, 0, 0
-            for _, win in pairs(first) do
-                wins, tries, last = wins + 1, tries + win.n, math.max(last, win.t)
+            for _, result in pairs(first) do
+                if game ~= Games.FIVE or result.n <= Games.TRIES then
+                    wins, tries, last = wins + 1, tries + result.n, math.max(last, result.t)
+                end
             end
-            list[#list + 1] = { guid = period == "day" and winner or person, person = person, wins = wins, n = tries, t = last }
+            if wins > 0 then
+                list[#list + 1] = { guid = person, person = person, wins = wins, n = tries, t = last }
+            end
             wipe(first)
         end
     end
@@ -350,9 +445,17 @@ function Games.Tidy()
     local state = Games.State()
     if state.won and state.by == ns.MyGUID() then
         Games.Publish(Games.FIVE, state.d, #state.g)
+    elseif not state.won and #state.g > 0 then
+        -- Pick up an unfinished game or loss saved by an older SDM.
+        state.owner = state.owner or ns.MyGUID()
+        if (state.by or state.owner) == ns.MyGUID() then
+            Games.Publish(Games.FIVE, state.d, FinishedHere(state) and FINISHED or STARTED)
+        end
     end
 end
 
+G.On("RecordChanged", Games.Invalidate)
+ns.On("LeftHome", Games.Invalidate)
 G.On("DataChanged", function()
     Games.Invalidate()
     ns.Fire("GamesChanged")

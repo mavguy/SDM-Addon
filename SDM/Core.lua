@@ -376,6 +376,8 @@ local DEFAULTS = {
     pollSeen = {},    -- [poll key] = the poll's time, once this account was told of it
 }
 local STATE = {
+    visit = {},       -- last guild logout and the current News summary window
+    followups = {},   -- officer's own checklist by member GUID and join date
     joins = {},       -- [lower name] = { n, j, inv, g, l0, src }
     departures = {},  -- [lower name] = time
     seenEpics = {},   -- [character GUID] = { [itemID] = true }
@@ -394,7 +396,7 @@ local STATE = {
     pollAnnounced = {}, -- [character GUID] = the poll it last announced in guild chat (whispered votes go there)
     blocked = {},     -- actions the game stopped and blamed on SDM, newest first (Blocked.lua)
     refused = nil,    -- { build, invite, note }: what this game build refuses SDM's own calls
-    daily = {},       -- [game] = { d, g, won, by }: this account's go at today's game (Games.lua)
+    daily = {},       -- [game] = { d, g, owner, won, by }: guesses stay on the account
 }
 
 function ns.LoadSettings()
@@ -915,13 +917,19 @@ end
 -- Chat helpers ------------------------------------------------------------------------
 
 -- Opens the chat box with a whisper to name ready (a click always comes first).
-function ns.OpenWhisper(name)
-    local text = "/w " .. name .. " "
-    if ChatFrameUtil and ChatFrameUtil.OpenChat then
-        ns.Try(ChatFrameUtil.OpenChat, text)
-    elseif ChatFrame_OpenChat then
-        ns.Try(ChatFrame_OpenChat, text)
+function ns.OpenWhisper(name, draft)
+    if type(name) ~= "string" or name == "" or name:find("[%c|]") then return false end
+    local prefix = "/w " .. name .. " "
+    local text = prefix .. ns.Clip((draft or ""):gsub("%c", " "), math.max(0, 255 - #prefix))
+    local open = ChatFrameUtil and ChatFrameUtil.OpenChat or ChatFrame_OpenChat
+    if open then
+        local ok, result = pcall(open, text)
+        if ok and result ~= false then return true end
     end
+    if draft then
+        ns.Blocked.OfferLine(text, "Whisper " .. name, "Copy this draft into chat.")
+    end
+    return false
 end
 
 function ns.InviteToGroup(name)
