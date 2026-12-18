@@ -3,6 +3,16 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 0.7.0 (2026-12-18)
+
+**Going Bananas**
+- Open **Monkeying Around** or type `/sdm fruit`. Drop and merge fruit in an endless basket. Fruit rolls and spins on contact.
+- Merge two banana bunches to earn a Shake. Merge two Snapvine Watermelons for a Blessed Sunfruit and a higher multiplier.
+- Move the mouse to aim. Left-click to drop and click **Shake** to toss the pile. Play until the basket fills.
+- Compare daily, weekly and monthly high scores. Each main gets one place per board for the best finished run across all linked characters.
+- Resume the saved game after combat or switching tabs.
+- Daily Word keeps its own daily play and full month of standings.
+
 ## 0.6.0 (2026-12-15)
 
 **Daily Word**

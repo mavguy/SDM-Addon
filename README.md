@@ -86,7 +86,7 @@ to this page to copy. Officers can list who is behind with Roster > "SDM out of 
 | Crafters | What SDM can make: pick a crafting profession to see its recipes, or search (gathering professions show on profiles only). Each recipe's name is in its item's quality colour, with the level needed to use the item. The quality filter keeps only **Rare**, **Epic** or **Legendary** items, and **Usable** keeps only what the character you're on can use (its level, and the armour and weapons its class can wear and wield). Pick a recipe to see, on the right, what it takes (its materials, each with its tooltip) and who can make it, with their skill. Set **Qty** and click **Ask** to draft a request, or use the chat icon for a blank whisper. |
 | Fresh Monkeys | Meet the Initiates who joined in the last two weeks and see who brought them in. Alts stay off this board. New members get shortcuts to their profile, events and crafters. Officers can track welcomes and week-one check-ins. Below the board are recruiter stats and a monthly Top 5. |
 | Monkey Coins | Standings of mains (sortable, filterable) and each member's history. Officers add or remove coins with a reason, and undo entries with a reason; undone entries stay visible. |
-| Monkeying Around | Mini-games with a guild leaderboard. In **Daily Word**, the whole guild gets the same five-letter word each day and six tries at it. Compare daily, weekly and monthly scores. See [Monkeying Around](#monkeying-around). |
+| Monkeying Around | Solve **Daily Word** in six tries or merge fruit in **Going Bananas**. See [Monkeying Around](#monkeying-around). |
 | Options | Your own choices for news, times (server time or your own), the map, pop-ups and the website export. |
 
 In the game's own guild window:
@@ -126,7 +126,11 @@ Officers post polls from the Polls tab: a question, two to seven answers, how lo
 
 ### Monkeying Around
 
-Open **Daily Word** with `/sdm games`. Switch between **Daily**, **Weekly** and **Monthly** without losing your current guess.
+Open `/sdm games` and choose **Daily Word** or **Going Bananas**.
+
+#### Daily Word
+
+Switch between **Daily**, **Weekly** and **Monthly** without losing your current guess.
 
 - **The same word for everyone.** Each day the whole guild gets the same five-letter word. It changes at the realm's midnight.
 - **Six tries.** Type five letters and press Enter (or **Guess**). Each letter's tile is coloured: green when it's in the right place, gold when it's in the word but somewhere else, grey when it isn't in the word. The alphabet under the board keeps track of what you've learned. Any five letters count as a try.
@@ -136,6 +140,18 @@ Open **Daily Word** with `/sdm games`. Switch between **Daily**, **Weekly** and 
 - **Weekly** starts on Monday at midnight realm time. **Monthly** starts on the first of the month at midnight realm time. The dates above the scores show the current period through today.
 - **Scoring** combines a main and its linked alts under the main's name on all three boards. If two accounts played before syncing, the first completed game counts, even if it was a loss. The weekly and monthly boards rank players by wins, then fewest total tries, then who finished their last winning puzzle first.
 - Daily Word works with SDM 0.5.9. The weekly and monthly views need 0.5.10. They use the results members still have, so the first month after upgrading may be incomplete.
+
+#### Going Bananas
+
+Open **Monkeying Around → Going Bananas**, `/sdm fruit` or `/sdm bananas`. Move the mouse to aim and left-click to drop. Play until the basket fills. Try again as often as you like.
+
+- **Merge** matching pairs. Windblossom Berries grow into Shiny Red Apples, Tel'Abim Bananas, Heaven Peaches, Goldenbark Apples, Moon Harvest Pumpkins and Snapvine Watermelons. Each extra merge in a chain adds 10 points before the multiplier.
+- Click **Shake** to toss the pile. Merge two banana bunches to earn one charge. Hold up to two.
+- **Harvest** a Blessed Sunfruit by merging two Snapvine Watermelons. Only that pair disappears. You earn 250 bonus points at your current multiplier. Each harvest raises it by 1× for every subsequent merge in that run.
+- **Watch the rim.** Fruit above the line for two seconds ends the game. Try a match or a Shake during the warning. Combat and leaving the tab pause the action. Characters on the same account can resume the basket.
+- **Your best** is the highest score you finished on this account. Restarting discards an unfinished run.
+- **High scores** shows one row per main. Play as often as you like on any linked character. Only your highest finished score in each period counts. Ties share a place. Scroll past the first five to see the rest of the guild.
+- **Daily**, **Weekly** and **Monthly** use the realm clock. The day you finish counts. Weeks start on Monday and months on the first.
 
 ### Monkey Coins
 
@@ -159,7 +175,7 @@ owns one record (profile, news, posts, events, sign-ups, invites), and LibGuildS
 copy the same over hidden guild messages. These messages pause during boss fights and PvP matches,
 and a fully synced guild costs one message at login. Monkey Coins travel on a channel of their own:
 entries are only ever added, and they only count when their rules check out for the reader. Polls
-and votes travel on a third. A fourth channel carries Daily Word starts, losses and winning scores. Your guesses stay on your account. Leaving Sonic Death Monkey stops sharing on all four channels and clears queued messages and map pins.
+and votes travel on a third. A fourth channel carries Daily Word starts and results, plus daily, weekly and monthly high scores for Going Bananas. Guesses and baskets stay on your account. Leaving Sonic Death Monkey stops sharing on all four channels and clears queued messages and map pins.
 
 Large Monkey Coins histories that exceed the normal message limit travel in parts between clients on 0.5.10 or newer. The receiving client applies the complete record only after all parts arrive. Use `/sdm status` to check pending and failed sends for this session. `/sdm sync` retries an unsent local ledger.
 
@@ -173,7 +189,7 @@ TBD feature that will be 100000% optional, and mainly used by Bezine to sync in-
 
 ## Commands
 
-`/sdm`, `/sdm news | board | roster | events | polls | crafters | monkeys | coins | games | options`, `/sdm scout`,
+`/sdm`, `/sdm news | board | roster | events | polls | crafters | monkeys | coins | games | fruit | options`, `/sdm scout`,
 `/sdm sync`, `/sdm status`, `/sdm perf`, `/sdm update` (your version and the download link), `/sdm scan` (with a profession window open: read its recipes again and say what was found), `/sdm blocked` (what the game stopped and blamed on SDM), `/sdm debug`.
 
 For local timing measurements, enter `/sdm perf on`, open the tabs you want to measure, then use `/sdm perf` to see call counts, average time and worst time in milliseconds. `/sdm perf reset` clears the samples and `/sdm perf off` stops measuring. Timing is off at login. Samples stay on your computer for this session.

@@ -8,7 +8,8 @@
 -- where the box was.
 --
 -- Few words on purpose: the board, a box and a button say how it is played.
--- Other daily games get a place here later (a row of buttons to pick one).
+-- The game picker keeps the word grid and its draft when changing games.
+-- GoingBananas.lua builds the arcade once, on first use.
 local _, ns = ...
 local UI = ns.UI
 local C = ns.COLORS
@@ -57,6 +58,24 @@ end
 local function Refresh(panel)
     -- The first build can happen while the parent window is already visible.
     if not panel.clock then panel.clock = C_Timer.NewTicker(5, panel.checkDay) end
+    if panel.selected == "fruit" then
+        panel.showFruit, panel.selected = true, nil
+    end
+    local arcade = panel.showFruit == true
+    panel.pickFruit:SetSelected(arcade)
+    panel.pickWord:SetSelected(not arcade)
+    panel.word:SetShown(not arcade)
+    panel.side:SetShown(not arcade)
+    if arcade then
+        if panel.box:HasFocus() then panel.box:ClearFocus() end
+        if not panel.fruit then panel.fruit = UI.BuildFruit(panel) end
+        panel.fruit:Show()
+        UI.RefreshFruit(panel.fruit)
+        return
+    elseif panel.fruit and panel.fruit:IsShown() then
+        UI.PauseFruit(panel.fruit)
+        panel.fruit:Hide()
+    end
     local state = Games.State()
     if panel.lastDay and panel.lastDay ~= state.d and panel.box:GetText() ~= "" then
         panel.box:SetText("")
@@ -105,8 +124,22 @@ local function Build(panel)
     local header = UI.Header(panel, "Monkeying Around")
     header:SetPoint("TOPLEFT", 4, -2)
 
+    panel.pickFruit = UI.FlatButton(panel, "Going Bananas", 132, 24, function()
+        panel.showFruit = true
+        Refresh(panel)
+    end)
+    panel.pickFruit:SetPoint("TOPRIGHT", 0, 0)
+    UI.Tip(panel.pickFruit, "Going Bananas", "Drop fruit. Merge pairs. Shake the basket.")
+    panel.pickWord = UI.FlatButton(panel, "Daily Word", 115, 24, function()
+        panel.showFruit = false
+        Refresh(panel)
+    end)
+    panel.pickWord:SetPoint("RIGHT", panel.pickFruit, "LEFT", -5, 0)
+    UI.Tip(panel.pickWord, "Daily Word", "Five letters. Six tries. One word each day.")
+
     -- the game: centred in what the leaderboard leaves
     local game = CreateFrame("Frame", nil, panel)
+    panel.word = game
     game:SetPoint("TOPLEFT", 0, -30)
     game:SetPoint("BOTTOMRIGHT", -(SIDE + 8), 0)
     local width = Games.LETTERS * TILE + (Games.LETTERS - 1) * GAP
@@ -252,12 +285,15 @@ local function Build(panel)
     panel.list:SetPoint("BOTTOMRIGHT", -6, 6)
     panel.list.emptyMessage = "Nobody yet."
     panel.checkDay = function()
-        if panel:IsVisible() and UI.IsOpen() and (panel.lastDay ~= ns.Daily.Today()
-                or panel.reason ~= Games.LockReason(Games.State())) then
+        if not panel:IsVisible() or not UI.IsOpen() then return end
+        if panel.showFruit then
+            UI.CheckFruit(panel.fruit)
+        elseif panel.lastDay ~= ns.Daily.Today() or panel.reason ~= Games.LockReason(Games.State()) then
             Refresh(panel)
         end
     end
     panel:SetScript("OnHide", function()
+        if panel.fruit then UI.PauseFruit(panel.fruit) end
         if panel.clock then panel.clock:Cancel() end
         panel.clock = nil
     end)

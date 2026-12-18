@@ -396,6 +396,7 @@ local STATE = {
     pollAnnounced = {}, -- [character GUID] = the poll it last announced in guild chat (whispered votes go there)
     blocked = {},     -- actions the game stopped and blamed on SDM, newest first (Blocked.lua)
     refused = nil,    -- { build, invite, note }: what this game build refuses SDM's own calls
+    fruit = { best = 0 }, -- saved basket and best finished run
     daily = {},       -- [game] = { d, g, owner, won, by }: guesses stay on the account
 }
 
@@ -405,6 +406,7 @@ function ns.LoadSettings()
     ns.settings = ns.CopyDefaults(SDMSettings, DEFAULTS)
     ns.state = ns.CopyDefaults(SDMState, STATE)
     ns.state.welcomed = nil -- retired in 0.5.10
+    ns.state.barrel = nil -- retired local preview
     -- 0.2.0 changed some defaults: dings as a chat line, epics in the feed
     -- only, deaths not shared unless chosen
     if (ns.settings.version or 1) < 2 then

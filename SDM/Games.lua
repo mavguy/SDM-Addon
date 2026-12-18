@@ -4,7 +4,8 @@
 -- 0.5.9: an older SDM doesn't listen on it, and a result never resends
 -- anything else. A member's record holds their own results, newest first:
 --   sc  { { g = game, d = the day (Daily.Today), n = tries, t = when } }
--- one per game per day. Daily Word also records an attempt without its letters.
+-- one per game number per day. Neither guesses nor dropped fruit are shared.
+-- Going Bananas keeps the best finishes for today, this week and this month.
 --
 -- Game 1: five letters, six tries, the same for the whole guild on a day
 -- (Daily.Deal). A try is marked letter by letter: 2 in its place, 1 elsewhere,
@@ -24,7 +25,8 @@ local Daily = ns.Daily
 local Games = {}
 ns.Games = Games
 
-Games.FIVE = 1
+Games.FIVE, Games.FRUIT = 1, 5  -- 2 to 4 were retired with earlier previews
+Games.revision = 0
 Games.TRIES, Games.LETTERS = 6, 5
 local MAX_GAME = 31      -- the game numbers a record may hold (room for games to come)
 local MAX_TRIES = 250
@@ -33,6 +35,7 @@ local KEEP_DAYS = 31     -- a full calendar month, within the 0.5.9 record limit
 -- 0.5.9 and 0.5.10 preserve these values while relaying a game record,
 -- but exclude anything over six tries from their Daily Word boards.
 local STARTED, FINISHED = 249, 250
+Games.STARTED = STARTED
 local FORMAT = 1
 
 Pack.LIMITS = { text = 48, list = 10 }
@@ -197,24 +200,27 @@ end
 
 -- Only share that a game has started or finished. Guesses stay in the
 -- account's saved state. A local character switch can resume that state.
-local play
-local function LinkedPlay(day)
+local plays = {}
+function Games.LinkedPlay(game, day)
     local me = ns.MyGUID()
     local person = ns.MainOf(me)
+    local play = plays[game]
     if play and play.d == day and play.person == person then return play end
     local members = ns.Members()
     play = { d = day, person = person }
+    plays[game] = play
     for guid, record in pairs(Records()) do
         if members[guid] and record.sc and #record.sc > 0 and ns.MainOf(guid) == person then
             for _, result in ipairs(record.sc) do
-                if result.g == Games.FIVE and result.d == day
-                        and (result.n <= Games.TRIES or result.n == STARTED or result.n == FINISHED) then
+                local n = result.n
+                if result.g == Games.FIVE and game == Games.FIVE and result.d == day
+                        and (n <= Games.TRIES or n == STARTED or n == FINISHED) then
                     -- A finished game always closes the day. If starts cross
                     -- in flight, only the first character may keep playing.
-                    local done = result.n ~= STARTED
+                    local done = n ~= STARTED
                     if not play.guid or (done and not play.done) or (done == play.done and
                             (result.t < play.t or (result.t == play.t and guid < play.guid))) then
-                        play.guid, play.t, play.done = guid, result.t, done
+                        play.guid, play.t, play.done, play.n = guid, result.t, done, n
                     end
                 end
             end
@@ -243,10 +249,17 @@ ns.On("HomeReady", function()
     ns.Debounce("CheckDailySync", 18, CheckLogin)
 end)
 
+function Games.SyncReason()
+    if G.Comm.IsPaused() or ns.Try(C_ChatInfo.InChatMessagingLockdown) then
+        return "Waiting for guild sync"
+    end
+    if checkingLinks or checkingScores then return "Checking today's game" end
+end
+
 function Games.LockReason(state)
     if FinishedHere(state) then return nil end
     if not ns.ActiveGuild() then return "Waiting for the guild roster" end
-    local found = LinkedPlay(state.d)
+    local found = Games.LinkedPlay(Games.FIVE, state.d)
     if found.guid then
         if found.done then return "Already played today" end
         if #state.g == 0 or state.owner ~= found.guid then
@@ -254,13 +267,7 @@ function Games.LockReason(state)
         end
     end
     if #state.g == 0 then
-        -- Let login sync bring in plays from other accounts before starting.
-        if G.Comm.IsPaused() or ns.Try(C_ChatInfo.InChatMessagingLockdown) then
-            return "Waiting for guild sync"
-        end
-        if checkingLinks or checkingScores then
-            return "Checking today's game"
-        end
+        return Games.SyncReason()
     end
 end
 
@@ -298,11 +305,111 @@ end
 local cache
 
 function Games.Invalidate()
-    cache, play = nil, nil
+    cache = nil
+    wipe(plays)
+    Games.revision = Games.revision + 1
+end
+
+-- Scores are in tens. A result holds one base-125 digit. Values 126..250
+-- mean another digit follows. Older clients can relay the whole block.
+-- Its day and timestamp belong to the finish, even if play began earlier.
+local BASE, PARTS = 125, 7
+local LAST_FRUIT = Games.FRUIT + PARTS - 1
+Games.MAX_FRUIT_SCORE = (BASE ^ PARTS - 1) * 10
+
+local function ReadFruit(list, index, offset, now)
+    local first = list[index]
+    local stamp, day = first.t, first.d
+    if not Whole(stamp, Lib.MIN_TIME, now + 300) then return end
+    -- The realm offset can change by an hour between finishing and reading.
+    local age = stamp + offset - day * ns.DAY
+    if age < -3600 or age >= ns.DAY + 3600 then return end
+    local total, scale = 0, 10
+    for part = 0, PARTS - 1 do
+        local r = list[index + part]
+        if not r or r.g ~= Games.FRUIT + part or r.d ~= day or r.t ~= stamp
+                or not Whole(r.n, 1, 2 * BASE) then return end
+        total = total + (r.n - 1) % BASE * scale
+        if r.n <= BASE then
+            if part > 0 and r.n == 1 then return end
+            return total, index + part
+        end
+        scale = scale * BASE
+    end
+end
+
+function Games.FruitScore(list, start, today, offset, now)
+    local best, stamp, head, tail
+    for i, r in ipairs(list) do
+        if r.g == Games.FRUIT and r.d >= start and r.d <= today then
+            local score, last = ReadFruit(list, i, offset, now)
+            if score and (not best or score > best or (score == best and r.t < stamp)) then
+                best, stamp, head, tail = score, r.t, i, last
+            end
+        end
+    end
+    return best, stamp, head, tail
+end
+
+-- Keep only the distinct winners for the three open periods. The week can
+-- start in the previous month, so neither window can replace the other.
+-- At most 3 * 7 fruit entries and 31 words fit under the old 60-entry cap.
+local function Prune(list, today)
+    local before, keep = #list, nil
+    for i = before, 1, -1 do
+        local r = list[i]
+        if r.g >= Games.FRUIT and r.g <= LAST_FRUIT then
+            if not keep then
+                keep = {}
+                local offset, now = ns.ServerOffset(), Lib.Now()
+                for _, period in ipairs({"day", "week", "month"}) do
+                    local start = Games.PeriodStart(period, today)
+                    local _, _, head, tail = Games.FruitScore(list, start, today, offset, now)
+                    if head then
+                        for j = head, tail do keep[j] = true end
+                    end
+                end
+            end
+            if not keep[i] then table.remove(list, i) end
+        elseif (r.g >= 2 and r.g < Games.FRUIT) or r.d <= today - KEEP_DAYS then
+            table.remove(list, i)
+        end
+    end
+    return before ~= #list
+end
+
+local function Changed(record)
+    while #record.sc > MAX_RESULTS do table.remove(record.sc) end
+    Games.Invalidate()
+    Data.TouchOwn(record, "S")
+    return true
+end
+
+function Games.PublishFruit(score)
+    if not Whole(score, 0, Games.MAX_FRUIT_SCORE) or score % 10 ~= 0 then return false end
+    local record = Data.GetOwnRecord(true)
+    if not record then return false end
+    local now = Lib.Now()
+    local today = Daily.Today(now)
+    local list = record.sc or {}
+    local prev = Games.FruitScore(list, today, today, ns.ServerOffset(), now)
+    if prev and prev >= score then return false end
+    record.sc = list
+    local left, i = score / 10, 1
+    repeat
+        local digit = left % BASE
+        left = math.floor(left / BASE)
+        local n = digit + 1 + (left > 0 and BASE or 0)
+        table.insert(list, i, {g = Games.FRUIT + i - 1, d = today, n = n, t = now})
+        i = i + 1
+    until left == 0
+    Prune(list, today)
+    return Changed(record)
 end
 
 -- Writes a result into our record: one for a game on a day.
 function Games.Publish(game, day, tries)
+    if game >= 2 and game <= LAST_FRUIT then return false end
     local record = Data.GetOwnRecord(true)
     if not record then
         return false
@@ -310,19 +417,17 @@ function Games.Publish(game, day, tries)
     record.sc = record.sc or {}
     for i, result in ipairs(record.sc) do
         if result.g == game and result.d == day then
-            -- A start can become a score or a loss. Never rewrite a finish.
-            if game ~= Games.FIVE or result.n ~= STARTED or tries == STARTED then return false end
+            -- Only a reservation can turn into a result.
+            if game ~= Games.FIVE or result.n ~= STARTED or tries == STARTED then
+                return false
+            end
             table.remove(record.sc, i)
             break
         end
     end
+    Prune(record.sc, Daily.Today())
     table.insert(record.sc, 1, { g = game, d = day, n = tries, t = Lib.Now() })
-    while #record.sc > MAX_RESULTS do
-        table.remove(record.sc)
-    end
-    Games.Invalidate()
-    Data.TouchOwn(record, "S")
-    return true
+    return Changed(record)
 end
 
 -- A try at today's game. True when it was taken (five letters, game not over).
@@ -361,17 +466,9 @@ function Games.PeriodStart(period, day)
     return day
 end
 
--- Pick one finish per main and realm day. If two accounts played before
--- their first sync, a later win cannot replace an earlier loss.
-function Games.Board(game, day, period)
-    game, day, period = game or Games.FIVE, day or Daily.Today(), period or "day"
-    local key = game .. ":" .. day .. ":" .. period
-    if cache and cache[key] then
-        return cache[key]
-    end
-    local start = Games.PeriodStart(period, day)
-    -- Group once per character. Reuse one month's worth of references for
-    -- each main instead of allocating a table per winning day in the guild.
+-- Group once per character, not once per winning day. Processing lower
+-- GUIDs first gives both games the same answer on same-second ties.
+function Games.GroupedResults()
     local members, records, groups = ns.Members(), Records(), {}
     for guid, record in pairs(records) do
         if members[guid] and record.sc and #record.sc > 0 then
@@ -381,10 +478,24 @@ function Games.Board(game, day, period)
             group[#group + 1] = guid
         end
     end
+    for _, group in pairs(groups) do
+        if #group > 1 then table.sort(group) end
+    end
+    return groups, records
+end
+
+-- Pick one finish per main and realm day. If two accounts played before
+-- their first sync, a later win cannot replace an earlier loss.
+function Games.Board(game, day, period)
+    game, day, period = game or Games.FIVE, day or Daily.Today(), period or "day"
+    local key = game .. ":" .. day .. ":" .. period
+    if cache and cache[key] then
+        return cache[key]
+    end
+    local start = Games.PeriodStart(period, day)
+    local groups, records = Games.GroupedResults()
     local list, first = {}, {}
     for person, group in pairs(groups) do
-        -- Processing lower GUIDs first breaks same-second ties consistently.
-        if #group > 1 then table.sort(group) end
         for _, guid in ipairs(group) do
             for _, result in ipairs(records[guid].sc) do
                 local d = result.d
@@ -430,15 +541,8 @@ function Games.Tidy()
     if not record then
         return
     end
-    local today, changed = Daily.Today(), false
     record.sc = record.sc or {}
-    for i = #record.sc, 1, -1 do
-        if record.sc[i].d <= today - KEEP_DAYS then
-            table.remove(record.sc, i)
-            changed = true
-        end
-    end
-    if changed then
+    if Prune(record.sc, Daily.Today()) then
         Games.Invalidate()
         Data.TouchOwn(record, "S")
     end

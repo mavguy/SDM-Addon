@@ -179,6 +179,7 @@ end
 local function Help()
     ns.Print("/sdm: open or close the window")
     ns.Print("/sdm news | board | roster | events | polls | crafters | monkeys | coins | games | options: open a tab")
+    ns.Print("/sdm fruit: open Going Bananas")
     ns.Print("/sdm scout: unguilded players from your last group")
     ns.Print("/sdm sync: ask the guild for anything you're missing")
     ns.Print("/sdm status: sync and version details")
@@ -207,6 +208,8 @@ SlashCmdList.SDM = function(text)
     end
     if command == "" then
         ns.UI.Toggle()
+    elseif command == "fruit" or command == "bananas" then
+        ns.UI.Show("games", "fruit")
     elseif TABS[command] then
         ns.UI.Open(TABS[command])
     elseif command == "status" then

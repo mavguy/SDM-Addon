@@ -24,3 +24,5 @@ kept), Z-Guild Manager (changing or taking back a vote before the poll closes), 
 TheGuild (its own license; a chat line for a new poll).
 
 Artwork: the guild mascot are Sonic Death Monkey's own, from sdmguild.com. Inspired by the Monkey King (Sun Wukong) from the stage production Monkey: Journey to the West, designed by Jamie Hewlett. 
+
+Going Bananas uses a Horde emblem supplied by the guild and a transparent adaptation of the supplied shield artwork. Its canyon scene was generated for SDM. The fruit, basket frame and game logic were created for the addon.
