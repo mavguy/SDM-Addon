@@ -3,6 +3,20 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 0.8.0 (2026-12-19)
+
+**Keg Wars**
+- Open **Monkeying Around** or type `/sdm keg`. Challenge an online guildmate who has Keg Wars. They have 30 seconds to accept.
+- Take turns firing across the canyon. Watch the wind, aim for the bullseye and hit a supply crate to repair your fort.
+- Shots tear holes in the walls. Roofs break away, debris flies and damaged forts can catch fire. A smaller banner shows whose turn it is.
+- Daily, weekly and monthly standings combine wins and losses across your main and linked alts. Only finished guild duels count.
+- Practice against Captain Flint on Deadeye as often as you like. Practice never changes the standings.
+
+**Monkey Word**
+- Daily Word is now **Monkey Word**, with a Horde-themed board, a new banner and the same scoreboard layout as Going Bananas.
+- Click the board or gold field to type, or use the on-screen keyboard. You can start typing during the guild check. Submit when **Guess** lights up.
+- Your puzzle progress and scores carry over. The six guesses and one game per realm day stay the same.
+
 ## 0.7.0 (2026-12-18)
 
 **Going Bananas**

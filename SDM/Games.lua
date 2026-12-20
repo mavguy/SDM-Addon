@@ -33,7 +33,7 @@ local MAX_TRIES = 250
 local MAX_RESULTS = 60
 local KEEP_DAYS = 31     -- a full calendar month, within the 0.5.9 record limit
 -- 0.5.9 and 0.5.10 preserve these values while relaying a game record,
--- but exclude anything over six tries from their Daily Word boards.
+-- but exclude anything over six tries from their Monkey Word boards.
 local STARTED, FINISHED = 249, 250
 Games.STARTED = STARTED
 local FORMAT = 1
@@ -256,9 +256,11 @@ function Games.SyncReason()
     if checkingLinks or checkingScores then return "Checking today's game" end
 end
 
+-- A second return value of true allows a private draft while we wait.
+-- Any reason still blocks Games.Try, including a temporary check.
 function Games.LockReason(state)
     if FinishedHere(state) then return nil end
-    if not ns.ActiveGuild() then return "Waiting for the guild roster" end
+    if not ns.ActiveGuild() then return "Waiting for the guild roster", true end
     local found = Games.LinkedPlay(Games.FIVE, state.d)
     if found.guid then
         if found.done then return "Already played today" end
@@ -267,7 +269,8 @@ function Games.LockReason(state)
         end
     end
     if #state.g == 0 then
-        return Games.SyncReason()
+        local reason = Games.SyncReason()
+        if reason then return reason, true end
     end
 end
 
@@ -286,9 +289,9 @@ function Games.Rows(state)
 end
 
 -- What the tries so far say of each letter: [letter] = its best mark.
-function Games.Letters(state)
+function Games.Letters(state, rows)
     local known = {}
-    for _, row in ipairs(Games.Rows(state)) do
+    for _, row in ipairs(rows or Games.Rows(state)) do
         for i = 1, Games.LETTERS do
             local letter = row.try:sub(i, i)
             known[letter] = math.max(known[letter] or 0, row.marks[i])

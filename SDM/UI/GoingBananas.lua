@@ -7,84 +7,21 @@ local function Label(parent, font, color, anchor, x, y, align)
     return text
 end
 
-local function Line(parent, y)
-    local line = UI.Line(parent)
-    line:SetPoint("TOPLEFT", 9, -y)
-    line:SetPoint("TOPRIGHT", -9, -y)
-end
-
 local function Board(p)
     local board = O.Board(p.period)
     if p.board == board then return end
     local keep = p.board and p.board.period == board.period and p.board.start == board.start
     p.board = board
     local mine = board.mine
-    p.place:SetText(mine and ("You  #" .. mine.place .. "  ·  " .. ("%.0f"):format(mine.score) .. " pts") or "")
-    p.list:SetItems(board.rows, keep)
+    UI.ShowGameScores(p, board.rows, mine, mine and mine.place, keep)
 end
 
-local function Scores(p, side)
-    Line(side, 248)
-    local title = Label(side, "GameFontNormal", "gold", "TOPLEFT", 10, 253)
-    title:SetText("High scores")
-    p.place = Label(side, "GameFontHighlightSmall", "acid", "TOPRIGHT", -10, 254, "RIGHT")
-    p.period, p.periods = "day", {}
-    for i, spec in ipairs({
-        { "day", "Daily", "Today on the realm" },
-        { "week", "Weekly", "Since Monday" },
-        { "month", "Monthly", "Since the first of the month" },
-    }) do
-        local id, label, range = unpack(spec)
-        local button = UI.FlatButton(side, label, 108, 22, function()
-            p.period = id
-            for key, other in pairs(p.periods) do other:SetSelected(key == id) end
-            Board(p)
-        end)
-        button:SetPoint("TOPLEFT", 9 + (i - 1) * 113, -270)
-        button:SetSelected(id == p.period)
-        p.periods[id] = button
-        UI.Tip(button, range, "Play on any character. Only the highest finished score counts under your main's name.")
-    end
-    p.list = UI.List(side, 27, function(row)
-        row.place = UI.Text(row, "GameFontNormal", "gold", "RIGHT")
-        row.place:SetPoint("LEFT", 0, 0)
-        row.place:SetWidth(29)
-        row.name = UI.Text(row)
-        row.name:SetPoint("LEFT", 37, 0)
-        if row.name.SetNonSpaceWrap then row.name:SetNonSpaceWrap(true) end
-        if row.name.SetMaxLines then row.name:SetMaxLines(2) end
-        row.points = UI.Text(row, "GameFontHighlight", "white", "RIGHT")
-        row.points:SetPoint("RIGHT", -3, 0)
-        row.name:SetPoint("RIGHT", row.points, "LEFT", -9, 0)
-        UI.Tip(row, function(self) return ns.NameOf(self.item.person) end, function(self)
-            local r = self.item
-            return ("%.0f points\nBest finish across linked characters. Ties share a place."):format(r.score)
-        end)
-    end, function(row, item)
-        row.place:SetText(item.place <= 5 and item.place or ns.Paint("muted", tostring(item.place)))
-        row.points:SetFontObject(item.score > 999999999 and "GameFontHighlightSmall" or "GameFontHighlight")
-        row.points:SetText(("%.0f"):format(item.score))
-        row.name:SetText(ns.ColoredName(item.person))
-        row.name:SetWordWrap(false)
-        row.name:SetFontObject("GameFontHighlight")
-        if row.name.IsTruncated and row.name:IsTruncated() then row.name:SetFontObject("GameFontHighlightSmall") end
-        row.name:SetWordWrap(true)
-        UI.Shade(row, item == p.board.mine)
-    end)
-    p.list:SetPoint("TOPLEFT", 7, -296)
-    p.list:SetPoint("BOTTOMRIGHT", -7, 6)
-    p.list.emptyMessage = "Finish a game to take the first spot."
+local function FruitTip()
+    return "Play on any character. Only the highest finished score counts under your main's name."
 end
 
 local function BuildSide(p)
-    local side = UI.Panel(p)
-    side:SetPoint("TOPLEFT", 364, 0)
-    side:SetPoint("BOTTOMRIGHT")
-    local title = side:CreateTexture(nil, "ARTWORK")
-    title:SetTexture(ns.MEDIA .. "FruitTitle")
-    title:SetPoint("TOPLEFT", 1, -1)
-    title:SetPoint("TOPRIGHT", -1, -1)
-    title:SetHeight(89)
+    local side = UI.GameSide(p, "FruitTitle")
     local sun = side:CreateTexture(nil, "ARTWORK")
     sun:SetPoint("CENTER", side, "TOPLEFT", 25, -108)
     UI.FruitIcon(sun, 8, 33)
@@ -92,9 +29,7 @@ local function BuildSide(p)
     local label = Label(side, "GameFontHighlight", "muted", "TOPLEFT", 95, 102)
     label:SetText("Multiplier")
     p.count = Label(side, "GameFontHighlight", "white", "TOPRIGHT", -58, 102, "RIGHT")
-    Line(side, 126)
-    p.help = UI.FlatButton(side, "?", 30, 26)
-    p.help:SetPoint("TOPRIGHT", -9, -96)
+    p.help = side.help
     UI.Tip(p.help, "Going Bananas", "Move the mouse to aim. Left-click to drop. Matching fruit merge on contact. Each extra merge in a chain adds 10 points.\n\nMerge two banana bunches to earn a Shake. Click the Shake button to use it.\n\nTwo Snapvine Watermelons earn a Blessed Sunfruit and 250 bonus points. Only the pair disappears. Each harvest adds 1× for the rest of the run.\n\nTwo seconds above the rim ends the game. Your highest finished score counts once per period under your main's name. Combat and leaving the tab pause play.")
     local points = UI.Eyebrow(side, "Score")
     points:SetPoint("TOPLEFT", 13, -134)
@@ -111,7 +46,7 @@ local function BuildSide(p)
     p.hint = Label(side, "GameFontHighlightSmall", "muted", "TOP", 0, 180, "CENTER")
     p.hint:SetWidth(334)
     p.hint:SetWordWrap(false)
-    Line(side, 199)
+    UI.GameLine(side, 199)
     p.steps = {}
     for i = 1, #F.NAMES do
         local btn = CreateFrame("Button", nil, side)
@@ -132,7 +67,7 @@ local function BuildSide(p)
         UI.Tip(btn, F.NAMES[i], tip)
         p.steps[i] = btn
     end
-    Scores(p, side)
+    UI.GameScores(p, side, Board, FruitTip, "Finish a game to take the first spot.")
 end
 
 local function SetPoints(label, points)

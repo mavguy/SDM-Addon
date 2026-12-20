@@ -8,7 +8,7 @@ local F, P, G = ns.F, ns.P, ns.G
 -- any other character SDM stays switched off (ns.outside), and it switches
 -- off again if the character leaves.
 local started, initialized = false, false
-local channels = { ns, F, P, G }
+local channels = { ns, F, P, G, ns.KW }
 local function StopSharing()
     ns.outside, ns.ready = true, false
     ns.UI.Hide()
@@ -108,6 +108,7 @@ events:SetScript("OnEvent", function(_, event, name)
         F.Data.Load()
         P.Data.Load()
         G.Data.Load()
+        ns.KW.Data.Load()
     elseif event == "PLAYER_LOGIN" then
         ns.loginServerTime = Lib.Now()
         CheckGuild()
@@ -136,6 +137,8 @@ events:SetScript("OnEvent", function(_, event, name)
         F.Data.PackForSave(F.db)
         P.Data.PackForSave(P.db)
         G.Data.PackForSave(G.db)
+        if started and ns.KW.Comm.QueueSize()>0 then ns.KW.Data.OwnState().sentFP=nil end
+        ns.KW.Data.PackForSave(ns.KW.db)
     end
 end)
 
@@ -179,7 +182,7 @@ end
 local function Help()
     ns.Print("/sdm: open or close the window")
     ns.Print("/sdm news | board | roster | events | polls | crafters | monkeys | coins | games | options: open a tab")
-    ns.Print("/sdm fruit: open Going Bananas")
+    ns.Print("/sdm fruit: Going Bananas  |  /sdm keg: Keg Wars")
     ns.Print("/sdm scout: unguilded players from your last group")
     ns.Print("/sdm sync: ask the guild for anything you're missing")
     ns.Print("/sdm status: sync and version details")
@@ -210,6 +213,8 @@ SlashCmdList.SDM = function(text)
         ns.UI.Toggle()
     elseif command == "fruit" or command == "bananas" then
         ns.UI.Show("games", "fruit")
+    elseif command == "keg" or command == "kegwars" then
+        ns.UI.Show("games", "keg")
     elseif TABS[command] then
         ns.UI.Open(TABS[command])
     elseif command == "status" then
