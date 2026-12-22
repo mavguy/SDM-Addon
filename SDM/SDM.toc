@@ -2,9 +2,9 @@
 ## Title: |cffd4a24cSDM|r - Sonic Death Monkey
 ## Notes: The Sonic Death Monkey guild addon: roster and profiles, news, officer board, Events, polls, crafters, Fresh Monkeys, Monkey Coins, mini-games and guildmates on the map.
 ## Author: Sonic Death Monkey (sdmguild.com)
-## Version: 0.8.0
+## Version: 1.0.0
 ## Dependencies: LibGuildSync
-## SavedVariables: SDMDB, SDMFleasDB, SDMPollsDB, SDMGamesDB, SDMKegDB, SDMSettings, SDMState, SDMExport
+## SavedVariables: SDMDB, SDMFleasDB, SDMPollsDB, SDMGamesDB, SDMKegDB, SDMTradesDB, SDMPunchDB, SDMSettings, SDMState, SDMExport
 ## IconTexture: Interface\AddOns\SDM\Media\Tabard64
 ## X-Website: https://www.sdmguild.com
 ## X-License: MIT
@@ -21,6 +21,7 @@ Record.lua
 Coins.lua
 CoinSync.lua
 Profile.lua
+TradeSpecs.lua
 Crafters.lua
 Dungeons.lua
 News.lua
@@ -33,7 +34,22 @@ Orchard.lua
 KegWars.lua
 KegMatch.lua
 KegGuild.lua
+PunchText.lua
+PunchRace.lua
+PunchGuild.lua
+Punching.lua
 Events.lua
+RaidRules.lua
+RaidCatalog.lua
+RaidItems.lua
+RaidSession.lua
+RaidAttendance.lua
+RaidAuction.lua
+RaidJournal.lua
+RaidRecovery.lua
+RaidTransport.lua
+RaidNetwork.lua
+RaidBackup.lua
 Calendar.lua
 Recruit.lua
 Map.lua
@@ -55,11 +71,17 @@ UI\TabPolls.lua
 UI\TabCrafters.lua
 UI\TabMonkeys.lua
 UI\TabCoins.lua
+UI\RaidControls.lua
+UI\RaidItems.lua
+UI\RaidWindow.lua
+UI\RaidCard.lua
 UI\GameScores.lua
 UI\FruitBasket.lua
 UI\GoingBananas.lua
 UI\KegArena.lua
 UI\KegLobby.lua
+UI\PunchRing.lua
+UI\MonkeyPunching.lua
 UI\TabGames.lua
 UI\TabOptions.lua
 UI\Minimap.lua

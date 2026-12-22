@@ -8,7 +8,9 @@ local F, P, G = ns.F, ns.P, ns.G
 -- any other character SDM stays switched off (ns.outside), and it switches
 -- off again if the character leaves.
 local started, initialized = false, false
-local channels = { ns, F, P, G, ns.KW }
+local channels = { ns, F, P, G, ns.KW, ns.TradeSpecs, ns.Punch }
+for _, channel in ipairs(channels) do ns.Update.Configure(channel) end
+
 local function StopSharing()
     ns.outside, ns.ready = true, false
     ns.UI.Hide()
@@ -78,6 +80,15 @@ local function Ready()
         G.Data.TouchOwn(games)
     end
     if not ns.ready then
+        -- These channels only have a record after the player uses them.
+        -- Correct an earlier preview once, without creating empty records.
+        for _, channel in ipairs({ ns.KW, ns.TradeSpecs, ns.Punch }) do
+            local data = channel.Data
+            local own = data.GetOwnRecord()
+            if data.IsShareable(own) and own.av ~= channel.VERSION_NUM then
+                data.TouchOwn(own)
+            end
+        end
         ns.ready = true
         ns.Fire("HomeReady")
         if not initialized then
@@ -104,11 +115,7 @@ ns.RegisterEvents(events, "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAY
 events:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" and name == ADDON_NAME then
         ns.LoadSettings()
-        ns.Data.Load()
-        F.Data.Load()
-        P.Data.Load()
-        G.Data.Load()
-        ns.KW.Data.Load()
+        for _, channel in ipairs(channels) do channel.Data.Load() end
     elseif event == "PLAYER_LOGIN" then
         ns.loginServerTime = Lib.Now()
         CheckGuild()
@@ -128,17 +135,13 @@ events:SetScript("OnEvent", function(_, event, name)
         if started and ns.Coins.syncStatus.pending > 0 then
             F.Data.OwnState().sentFP = nil
         end
-        -- Logging out immediately after a guess can discard its queued
-        -- announcement. Let the next login resend the current record.
-        if started and G.Comm.QueueSize() > 0 then
-            G.Data.OwnState().sentFP = nil
+        -- Re-announce any changes still in these queues at logout.
+        if started then
+            for _, channel in ipairs({ G, ns.KW, ns.TradeSpecs, ns.Punch }) do
+                if channel.Comm.QueueSize() > 0 then channel.Data.OwnState().sentFP = nil end
+            end
         end
-        ns.Data.PackForSave(ns.db)
-        F.Data.PackForSave(F.db)
-        P.Data.PackForSave(P.db)
-        G.Data.PackForSave(G.db)
-        if started and ns.KW.Comm.QueueSize()>0 then ns.KW.Data.OwnState().sentFP=nil end
-        ns.KW.Data.PackForSave(ns.KW.db)
+        for _, channel in ipairs(channels) do channel.Data.PackForSave(channel.db) end
     end
 end)
 
@@ -157,6 +160,9 @@ end
 local function Status()
     local available = ns.Update.Available()
     ns.Print("SDM %s%s · LibGuildSync %s", ns.VERSION, available and (" (" .. Lib.VersionString(available) .. " is out: /sdm update)") or "", Lib.VERSION)
+    if ns.BUILD_NUM ~= ns.VERSION_NUM then
+        ns.Print("Local preview · Guild sees SDM %s", Lib.VersionString(ns.VERSION_NUM))
+    end
     ns.Print("Guild: %s · roster %s · %d members", tostring(ns.Roster.guildKey), ns.Roster.ready and "read" or "not read yet", ns.Roster.total or 0)
     local records, withAddon = ns.Records(), 0
     for guid in pairs(ns.Members()) do
@@ -171,7 +177,11 @@ local function Status()
     ns.Print("Coin ledger sends this session: %d pending, %d failed, %d split", ledger.pending, ledger.failures, ledger.split)
     ns.Print("Polls sync: %s", P.Sync.Describe and P.Sync.Describe() or "?")
     ns.Print("Games sync: %s", G.Sync.Describe and G.Sync.Describe() or "?")
-    ns.Print("Messages waiting: %d%s", ns.Comm.QueueSize() + F.Comm.QueueSize() + P.Comm.QueueSize() + G.Comm.QueueSize(), (ns.Comm.IsPaused() and " (paused: boss fight or PvP match)") or "")
+    ns.Print("Typing sync: %s", ns.Punch.Sync.Describe())
+    ns.Print("Profession sync: %s", ns.TradeSpecs.Sync.Describe and ns.TradeSpecs.Sync.Describe() or "?")
+    local queued = 0
+    for _, channel in ipairs(channels) do queued = queued + channel.Comm.QueueSize() end
+    ns.Print("Messages waiting: %d%s", queued, (ns.Comm.IsPaused() and " (paused: boss fight or PvP match)") or "")
     ns.Print("Map dots: %s", ns.Map.available and "on" or "off (HereBeDragons didn't load)")
     local stopped = ns.state and ns.state.blocked and #ns.state.blocked or 0
     if stopped > 0 then
@@ -182,7 +192,8 @@ end
 local function Help()
     ns.Print("/sdm: open or close the window")
     ns.Print("/sdm news | board | roster | events | polls | crafters | monkeys | coins | games | options: open a tab")
-    ns.Print("/sdm fruit: Going Bananas  |  /sdm keg: Keg Wars")
+    ns.Print("/sdm dkp: Monkey Coin raid bidding and practice")
+    ns.Print("/sdm fruit: Going Bananas  |  /sdm keg: Keg Wars  |  /sdm punch: Monkey Punching")
     ns.Print("/sdm scout: unguilded players from your last group")
     ns.Print("/sdm sync: ask the guild for anything you're missing")
     ns.Print("/sdm status: sync and version details")
@@ -213,8 +224,12 @@ SlashCmdList.SDM = function(text)
         ns.UI.Toggle()
     elseif command == "fruit" or command == "bananas" then
         ns.UI.Show("games", "fruit")
+    elseif command == "dkp" or command == "bids" then
+        ns.UI.OpenRaid()
     elseif command == "keg" or command == "kegwars" then
         ns.UI.Show("games", "keg")
+    elseif command == "punch" or command == "punching" then
+        ns.UI.Show("games", "punch")
     elseif TABS[command] then
         ns.UI.Open(TABS[command])
     elseif command == "status" then

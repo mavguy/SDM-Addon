@@ -232,6 +232,7 @@ local function RefreshSoon()
     end
 end
 ns.On("DataChanged", RefreshSoon)
+ns.TradeSpecs.On("DataChanged", RefreshSoon)
 ns.On("RosterUpdated", RefreshSoon)
 ns.On("CoinsChanged", RefreshSoon)
 ns.On("RecruitsChanged", RefreshSoon)

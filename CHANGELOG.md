@@ -3,6 +3,26 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 1.0.0 (2026-12-21)
+
+**Monkey Coin raid bidding**
+
+Earn Monkey Coins for showing up, taking down bosses and finishing a guild raid. Spend them on loot with a private bid. Open **Monkey Coins → Raid bidding** or type `/sdm dkp` to try it.
+
+- **Earn as you raid.** In an officer-led Monkey Coin run, the default rewards are 1 coin for being there at the first pull, 2 per credited boss kill and 1 for finishing after at least half the kills. The first-pull bonus pays on your first credited kill.
+- **Bid your maximum.** Choose Main spec, Off spec or Pass. Main spec wins priority. If you bid 30 and the next main-spec bid is 18, you pay 19. A lone bidder pays the minimum. Ties go to a roll-off.
+- **Share one wallet.** Your main and linked alts share a bid and balance. The winning character gets the item and the main pays when bidding closes.
+- **Plan your drops.** Browse 406 raid items by boss, name or slot. Build a private wishlist and queue items from it, your bags or recent drops. Hover for tooltips and look for quality borders and class-colored names.
+- **Run the loot table.** Officers and master looters can reserve a copy for a guildmate in the raid at no charge. Officers can review attendance, search receipts and undo a charge with a reason.
+
+Update to 1.0.0 to bid. **Solo practice** and **Group practice** let you try a raid without spending real coins.
+
+**Also in 1.0.0**
+
+- Type `/sdm punch` for **Monkey Punching**. Race through three guild-themed sentences and send a monkey flying at Violet. Your main and alts share three daily attempts. Your best WPM counts on the daily, weekly and monthly boards.
+- Guild map dots now hide players already marked by your party or raid.
+- Crafter profiles show detected profession specializations.
+
 ## 0.8.0 (2026-12-19)
 
 **Keg Wars**

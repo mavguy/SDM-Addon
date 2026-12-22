@@ -52,17 +52,22 @@ local function Message(kind, fill)
     return writer:Result()
 end
 
+-- Match the actual characters, even when names or linked mains overlap.
+-- Use the full raid, including people outside the player's own subgroup.
 local function GroupGuildmates()
-    local list = {}
+    local group = {}
     local raid = Plain(ns.Try(IsInRaid)) == true
-    local count = Plain(ns.Try(GetNumGroupMembers)) or 0
+    local count
+    if not raid then count = Lib.Number(ns.Try(GetNumSubgroupMembers)) end
+    count = count or Lib.Number(ns.Try(GetNumGroupMembers)) or 0
+    local members = ns.Members()
     for i = 1, math.min(count, raid and 40 or 4) do
         local guid = Plain(ns.Try(UnitGUID, raid and ("raid" .. i) or ("party" .. i)))
-        if guid and guid ~= ns.playerGUID and ns.Members()[guid] then
-            list[#list + 1] = ns.NameOf(guid)
+        if guid and guid ~= ns.playerGUID and members[guid] then
+            group[guid] = true
         end
     end
-    return list
+    return group
 end
 
 local last = { at = -1000, map = nil, x = 0, y = 0, hidden = true }
@@ -110,7 +115,7 @@ function Map.Tick()
         return
     end
     local group = ns.settings.map.share == "group" and GroupGuildmates()
-    if group and #group == 0 or not group and not Watched(mapID) then return end
+    if (group and not next(group)) or (not group and not Watched(mapID)) then return end
     local now = GetTime()
     local moved = mapID ~= last.map or math.abs(x - last.x) + math.abs(y - last.y) > 0.002
     if (moved and now - last.at >= SEND_MOVING) or now - last.at >= SEND_STILL or last.hidden then
@@ -122,7 +127,7 @@ function Map.Tick()
         if ns.settings.map.share == "guild" then
             SendPosition(payload)
         elseif group then
-            for _, name in ipairs(group) do SendPosition(payload, name) end
+            for guid in pairs(group) do SendPosition(payload, ns.NameOf(guid)) end
         end
         if pending > 0 then last.map, last.x, last.y, last.hidden = mapID, x, y, false end
     end
@@ -172,8 +177,8 @@ function Map.SendRally(mapID, x, y)
         w:UInt(math.floor(y * SCALE + 0.5))
     end)
     if ns.settings.map.share == "group" then
-        for _, name in ipairs(GroupGuildmates()) do
-            ns.Comm.Send(payload, "WHISPER", name, "control")
+        for guid in pairs(GroupGuildmates()) do
+            ns.Comm.Send(payload, "WHISPER", ns.NameOf(guid), "control")
         end
     else
         ns.Comm.Send(payload, "GUILD", nil, "control")
@@ -389,18 +394,19 @@ local function ZoneIndex()
     return zoneIndex
 end
 
--- Online members without a dot, by zone: { [zone] = { GUIDs } }.
-function Map.ZoneCounts()
+-- Group members already have Blizzard pins, even without live SDM data.
+function Map.ZoneCounts(group)
     local byZone = {}
     if not GetNumGuildMembers then
         return byZone
     end
+    group = group or GroupGuildmates()
     local total = Plain(ns.Try(GetNumGuildMembers)) or 0
     local now = GetTime()
     for i = 1, total do
         local _, _, _, _, _, zone, _, _, online, _, _, _, _, _, _, _, guid = ns.Try(GetGuildRosterInfo, i)
         zone, online, guid = Plain(zone), Plain(online), Plain(guid)
-        if online and guid and guid ~= ns.playerGUID and type(zone) == "string" and zone ~= "" then
+        if online and guid and guid ~= ns.playerGUID and not group[guid] and type(zone) == "string" and zone ~= "" then
             local spot = live[guid]
             if not spot or now - spot.at > POS_KEEP then
                 byZone[zone] = byZone[zone] or {}
@@ -490,26 +496,32 @@ function Map.Refresh()
             live[guid] = nil
         end
     end
-    -- dots
+    -- Leave the live positions intact so a fresh dot can return immediately
+    -- after leaving the group. Rally points are independent of player pins.
+    local group = GroupGuildmates()
     for guid, button in pairs(worldPins) do
-        if not live[guid] or not settings.worldmap then
+        if not live[guid] or group[guid] or not settings.worldmap then
             Pins:RemoveWorldMapIcon(Map, button)
         end
     end
     for guid, button in pairs(miniPins) do
-        if not live[guid] or not settings.minimap then
+        if not live[guid] or group[guid] or not settings.minimap then
             Pins:RemoveMinimapIcon(Map, button)
         end
     end
     for guid, spot in pairs(live) do
-        local hideForOpenMap = settings.hideOpenMapDupes and OpenMapAPI and openMapSeen[guid] and now - openMapSeen[guid] < POS_KEEP
-        if settings.worldmap and not hideForOpenMap then
-            Pins:AddWorldMapIconMap(Map, Dot(worldPins, guid), spot.map, spot.x, spot.y, HBD_PINS_WORLDMAP_SHOW_WORLD or 3)
-        elseif worldPins[guid] then
-            Pins:RemoveWorldMapIcon(Map, worldPins[guid])
-        end
-        if settings.minimap then
-            Pins:AddMinimapIconMap(Map, Dot(miniPins, guid), spot.map, spot.x, spot.y, false, true)
+        if not group[guid] then
+            if settings.worldmap then
+                local hide = settings.hideOpenMapDupes and OpenMapAPI and openMapSeen[guid] and now - openMapSeen[guid] < POS_KEEP
+                if not hide then
+                    Pins:AddWorldMapIconMap(Map, Dot(worldPins, guid), spot.map, spot.x, spot.y, HBD_PINS_WORLDMAP_SHOW_WORLD or 3)
+                elseif worldPins[guid] then
+                    Pins:RemoveWorldMapIcon(Map, worldPins[guid])
+                end
+            end
+            if settings.minimap then
+                Pins:AddMinimapIconMap(Map, Dot(miniPins, guid), spot.map, spot.x, spot.y, false, true)
+            end
         end
     end
     -- zone badges
@@ -519,7 +531,7 @@ function Map.Refresh()
     end
     if settings.badges and settings.worldmap then
         local index = ZoneIndex()
-        for zone, guids in pairs(Map.ZoneCounts()) do
+        for zone, guids in pairs(Map.ZoneCounts(group)) do
             local mapID = index[zone]
             if mapID then
                 local badge = Badge(zone)
@@ -599,6 +611,9 @@ end)
 ns.OnGameEvent("ZONE_CHANGED_NEW_AREA", function()
     lastWatch = { [0] = lastWatch[0] or -1000 }
     C_Timer.After(2, Map.Watch)
+end)
+ns.OnGameEvent("GROUP_ROSTER_UPDATE", function()
+    if Map.available and ns.ready then ns.Debounce("MapGroup", 0.1, Map.Refresh, 0.3) end
 end)
 ns.On("RosterUpdated", function()
     ns.Debounce("MapRefresh", 1, Map.Refresh)

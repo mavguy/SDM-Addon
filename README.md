@@ -5,6 +5,8 @@ A custom guild addon for Sonic Death Monkey on World of Warcraft: Forever ([sdmg
 SDM only works for characters in **<Sonic Death Monkey>**. On a character in another guild, or in none, it stays
 switched off: nothing is tracked, shared or shown, and `/sdm` says why.
 
+**New in 1.0.0** · [Monkey Coin raid bidding](#monkey-coin-raids) is live. Open **Monkey Coins → Raid bidding** or type `/sdm dkp` to practice, browse loot and bid in guild raids.
+
 ## Install
 
 SDM is two addon folders, and the game needs both:
@@ -60,10 +62,12 @@ Do the same again, replacing both folders, then `/reload` in game (or restart it
 the guild's data are kept: they live in the game's `WTF` folder, not in the addon folders.
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
-SDM tells you when you're behind. Addons can't reach the internet, so the news travels through the
-guild: when an officer (or two or more members) runs a newer SDM than yours, you get one chat line
-per session and an **Update available** button in the SDM window, and `/sdm update` shows the link
-to this page to copy. Officers can list who is behind with Roster > "SDM out of date".
+SDM checks versions shared by the guild. When an officer or at least two members report a newer
+release, you get one chat line per session and an **Update available** button. Use `/sdm update`
+for the download link. Officers can check **Roster → SDM out of date**.
+
+Local previews report the last published version to the guild. Use `/sdm status` to see the build
+you're running and, during a preview, the version your guild sees.
 
 ### Trouble?
 
@@ -85,8 +89,8 @@ to this page to copy. Officers can list who is behind with Roster > "SDM out of 
 | Polls | The officers ask, the guild answers. Each poll has a question, two to seven answers and a closing time. Click an answer to vote; click it again to take your vote back, or another to change it, while the poll is open. Bars show how it stands, and hovering an answer shows who picked it (unless the poll is **totals only**). The tab counts the polls still waiting for your vote, and a new poll reaches you as a pop-up card or a chat line, your choice in Options. Officers get **New poll**, **Close now**, **Remove** and two guild chat buttons. See [Polls](#polls). |
 | Crafters | What SDM can make: pick a crafting profession to see its recipes, or search (gathering professions show on profiles only). Each recipe's name is in its item's quality colour, with the level needed to use the item. The quality filter keeps only **Rare**, **Epic** or **Legendary** items, and **Usable** keeps only what the character you're on can use (its level, and the armour and weapons its class can wear and wield). Pick a recipe to see, on the right, what it takes (its materials, each with its tooltip) and who can make it, with their skill. Set **Qty** and click **Ask** to draft a request, or use the chat icon for a blank whisper. |
 | Fresh Monkeys | Meet the Initiates who joined in the last two weeks and see who brought them in. Alts stay off this board. New members get shortcuts to their profile, events and crafters. Officers can track welcomes and week-one check-ins. Below the board are recruiter stats and a monthly Top 5. |
-| Monkey Coins | Standings of mains (sortable, filterable) and each member's history. Officers add or remove coins with a reason, and undo entries with a reason; undone entries stay visible. |
-| Monkeying Around | Solve **Monkey Word**, merge fruit in **Going Bananas**, or duel a guildmate in **Keg Wars**. See [Monkeying Around](#monkeying-around). |
+| Monkey Coins | Main and alt balances, officer adjustments, automatic raid earnings, private loot bids, reservations and searchable receipts. |
+| Monkeying Around | Solve **Monkey Word**, merge fruit in **Going Bananas**, duel in **Keg Wars** or race the guild in **Monkey Punching**. See [Monkeying Around](#monkeying-around). |
 | Options | Your own choices for news, times (server time or your own), the map, pop-ups and the website export. |
 
 In the game's own guild window:
@@ -103,11 +107,12 @@ Also:
 - **Inviter greeting** lets the person who invited a new member welcome them in guild chat with a click.
 - **Notes** are the guild's own public notes: editing them in SDM changes the note in the game's guild window, and the other way round. The game allows 31 characters and needs the rank permission "Edit Public Note".
 - **Age** comes from the guild event log and guild chat. Officers' addons share the join dates they know, so members who log in later see them too. Anyone whose join SDM never saw shows "-" until an officer sets the date by hand: on the member's Roster profile, click **[set date]** on the "Join date unknown" line (on the Officer Board, clicking an Initiate opens their profile). The profile line stays short ("Online · In SDM 30 days"): hover it for the date and who set it, and any officer can click it to change or clear the date. A date set by hand only fills in an unknown one: it changes Age, never recruit rewards.
-- **Monkey dots**: guildmates on the world map and minimap as class-coloured dots (the same dots OpenMap uses for guild members), drawn with HereBeDragons so they also show on OpenMap and other map addons. Members without SDM show as zone badges. Alt+click the world map to set a rally point.
+- **Monkey dots**: guildmates on the world map and minimap as class-coloured dots (the same dots OpenMap uses for guild members), drawn with HereBeDragons so they also show on OpenMap and other map addons. Members without SDM show as zone badges. SDM leaves your party and raid members to the game's markers on both maps and skips them in zone counts. Their rally points stay visible. Alt+click the world map to set a rally point.
 
 ### Catching up
 
 - **News.** After at least five minutes away, **Since last visit** lists new posts you can read, open polls, new or changed upcoming events, new Initiates and other activity in your feed. Click a category to open it. **Updates** filters the feed and **Done** hides the summary. Quick reloads and character changes keep the same summary. SDM needs one previous logout to know when you left.
+- **Profession specializations** appear under each character's profession in their Roster profile and beside their skill in Crafters. SDM recognizes Dragonscale, Elemental and Tribal Leatherworking, Gnomish and Goblin Engineering, and Armorsmiths, Weaponsmiths and master weapon branches. Each character shares their own learned spells when they log in with this update. Earlier versions still share skill levels and recipes.
 - **Crafters.** Pick a recipe, enter 1 to 999 items and click **Ask** next to an online crafter. You can edit the whisper before pressing Enter or cancel it with Escape. The materials list is for one craft.
 - **Events.** A full role gets a numbered waitlist. The first person in line moves up when a spot opens. Turn on event reminders to hear when you get a spot while online. To repeat a run, its creator or an officer who can create events can click **Copy to next week**. Review the date, time, roles and details, then click **Create**. Everyone signs up again. Attendance and calendar replies stay with the original.
 - **Fresh Monkeys.** New Initiates can start with **My profile**, **Find an event** or **Find a crafter**. Use **Welcome** or **Check in** to draft a personal whisper for an online recruit, even if they haven't installed SDM.
@@ -126,7 +131,7 @@ Officers post polls from the Polls tab: a question, two to seven answers, how lo
 
 ### Monkeying Around
 
-Open `/sdm games` and choose **Monkey Word**, **Going Bananas** or **Keg Wars**.
+Open `/sdm games` and choose **Monkey Word**, **Going Bananas**, **Keg Wars** or **Monkey Punching**.
 
 #### Monkey Word
 
@@ -163,6 +168,16 @@ Open `/sdm keg` or `/sdm kegwars`. Choose **Challenge** beside an available guil
 - **Win the duel.** Bring the other fort to zero HP. Leaving or timing out cancels an unfinished duel. Practice never counts toward guild standings.
 - **Check your record.** Daily, weekly and monthly standings combine wins and losses under your main across linked characters. More wins rank higher, then fewer losses. The boards use realm time. Weeks start on Monday and months start on the first.
 
+#### Monkey Punching
+
+Type `/sdm punch` or pick **Monkey Punching** in Monkeying Around. Every realm day brings the whole guild the same three sentences. Expect Violet's antics, tales of Bezine's tanking and mishaps around Azeroth.
+
+- **Start a run.** Click the story or the gold field and start typing. The first character starts the clock and spends one attempt while SDM checks for earlier starts in the background. Your main and linked alts share **three attempts total** each day.
+- **Type the highlighted character.** A dot marks a space. Include punctuation. Capitalization is optional. A miss leaves the cursor in place. Just press the correct key. The last period lands the punch. **Replay punch** shows the animation again for free.
+- **Watch the clock.** Escape releases the keyboard. Switching tabs and combat leave the clock running. Finish before realm midnight. Reloading or logging out ends the run and keeps the attempt spent.
+- **Beat your best.** Five characters count as one word. Finish all 150 characters in 30 seconds for 60 WPM. Daily, weekly and monthly boards keep your fastest finish in each period under your main's name. Tied speeds share a place. Weeks start on Monday and months on the first.
+- **Use more than one account?** Link your characters in Roster and run SDM 1.0.0 or later on each. If starts overlap before the accounts sync, only the first three starts count.
+
 ### Monkey Coins
 
 Members+ (any rank that can invite) earn Monkey Coins (they were called Flea Points before 0.5.6). Coins live on each member's main, and alts share their main's coins: anything earned on an alt counts for the main once it's linked. The Monkey Coins board lists mains only.
@@ -173,19 +188,41 @@ A character is an alt when an officer links it to a main (this beats everything 
 - Coins are as trustworthy as the guild: every entry shows who wrote it, and the rules are checked by
   each reader, but someone who edits their own addon files could still try to forge entries. Officers
   can see and undo any entry.
-- **Spending**: Monkey Coins will be used to spend on future raid content when the raid is specified as a Monkey Coin raid (bidding). More ways to earn are coming, starting with boss kills in level 50-60 dungeons and raids when the group is at least 70% SDM.
+- **Raid loot** uses the rules below. A separate bonus for level 50–60 groups with at least 70% SDM remains a future idea.
 
 Officer means the Guild Master, any rank named for officers (Officer, Officer (Alt)), any rank that can read officer chat, and any rank above one that can.
 Members+ means every rank that can invite to the guild; Initiates can't.
+
+### Monkey Coin raids
+
+Open **Monkey Coins → Raid bidding** or type `/sdm dkp`. Try **Solo practice** with 65 simulated coins. You can practice out of combat even while add-on messages are paused. Your officer can also choose **Group practice** in the start window to rehearse with the raid. Neither practice mode changes your real balance.
+
+**Raiders** get a movable card when bidding opens. Enter your maximum and choose **Main spec** or **Off spec**. You can change it or **Pass** until the timer ends. Look for **Accepted** to confirm the host received it. If you minimize the card, click the countdown to bring it back.
+
+- Main spec has priority. The highest maximum in the winning group wins. The price is one coin above the next bid in that group, capped at the winner’s maximum. A lone bidder pays the minimum. A tie goes to a visible roll-off. The winner pays the tied amount.
+- Your linked characters share one bid and one balance. The character that won takes the loot. The main pays when bidding closes. The host receives maximums privately, so run auctions with a trusted officer.
+- The default awards are **1** for the first pull, paid upon a successful kill, **2** for each boss, and **1** for finishing after participating in at least half the kills. Dead raiders qualify. Officers review uncertain attendance. Completed encounters can fund the next bid immediately.
+- Open **Wishlist** to find items before a raid. Search part of a name, pick a raid and boss, or check **Drops** or **Bags**. Use **+** or **–** on each result to save changes as you browse. You can also select one item and choose **Add** or **Remove**. Your list stays private. Wanted items stand out when queued.
+- The built-in index covers Barrow Deeps, Hyjal Summit and Onyxia’s Lair. It includes raid trash and selects the Head of Onyxia for your faction. No extra add-on is needed. Hover a result, queue entry or bid card item for its WoW tooltip. Icon borders show quality.
+- The raid window includes recent sale prices and searchable history. Each bidder needs the raid-enabled build. Older clients can earn from attendance and see posted coins.
+
+**Officers** start one live raid, check the roster and rates, and optionally link an event. Signups alone do not earn coins. Checked standby is optional and starts off. Regular raids, dungeons, wipes and trash give no automatic rewards.
+
+1. Open **Queue item**. Use the same search, pick a wish, drag an item or paste a link. **Drops** keeps the last loot window during the run. Choose a copy count and minimum bid. For **Reserve**, an officer or master looter picks a guild character currently in the raid and gives a reason. Solo practice lists only you. A reserve costs no coins.
+2. Choose **Start bidding**. The host commits their own choice first. Defaults are 30 seconds and a minimum of 1. Combat pauses the auction.
+3. Give out the item in WoW, then **Mark delivered**. For a mistake, **Undo charge** with a reason. Requeue the copy to run a fresh auction.
+4. Resolve attendance under **Review**. Use **End raid** to check each main’s totals and post remaining earnings. Winner credits and charges post together at checkout. The ledger records officer corrections.
+
+Keep the same officer as host. If the host reloads, check the recovered raid before resuming. Another connected officer can hold a read-only attendance copy. Check ledger space before starting and reconcile any missing receipts before continuing.
 
 ## How it works
 
 The game doesn't share other players' data, so each member's addon shares their own. Each member
 owns one record (profile, news, posts, events, sign-ups, invites), and LibGuildSync keeps everyone's
-copy the same over hidden guild messages. These messages pause during boss fights and PvP matches,
-and a fully synced guild costs one message at login. Monkey Coins travel on a channel of their own:
-entries are only ever added, and they only count when their rules check out for the reader. Polls
-and votes travel on a third. A fourth channel carries Monkey Word starts and results, plus daily, weekly and monthly high scores for Going Bananas. Guesses and baskets stay on your account. A fifth channel carries Keg Wars invitations, turns and results. Only daily win and loss totals go into the shared duel record. Leaving Sonic Death Monkey stops sharing on all five channels and clears queued messages and map pins.
+copy the same over hidden guild messages. These messages pause during boss fights and PvP matches.
+Monkey Coins travel on a channel of their own. Entries are only ever added, and they only count
+when their rules check out for the reader. Polls
+and votes travel on a third. A fourth channel carries Monkey Word starts and results, plus daily, weekly and monthly high scores for Going Bananas. Guesses and baskets stay on your account. A fifth channel carries Keg Wars invitations, turns and results. Only daily win and loss totals go into the shared duel record. A sixth channel shares each character's profession specializations. A seventh shares Monkey Punching starts, elapsed times and error counts. Keystrokes stay private. Leaving Sonic Death Monkey stops sharing and clears queued messages and map pins.
 
 Large Monkey Coins histories that exceed the normal message limit travel in parts between clients on 0.5.10 or newer. The receiving client applies the complete record only after all parts arrive. Use `/sdm status` to check pending and failed sends for this session. `/sdm sync` retries an unsent local ledger.
 
@@ -199,7 +236,7 @@ TBD feature that will be 100000% optional, and mainly used by Bezine to sync in-
 
 ## Commands
 
-`/sdm`, `/sdm news | board | roster | events | polls | crafters | monkeys | coins | games | fruit | keg | options`, `/sdm scout`,
+`/sdm`, `/sdm news | board | roster | events | polls | crafters | monkeys | coins | dkp | games | fruit | keg | punch | options`, `/sdm scout`,
 `/sdm sync`, `/sdm status`, `/sdm perf`, `/sdm update` (your version and the download link), `/sdm scan` (with a profession window open: read its recipes again and say what was found), `/sdm blocked` (what the game stopped and blamed on SDM), `/sdm debug`.
 
 For local timing measurements, enter `/sdm perf on`, open the tabs you want to measure, then use `/sdm perf` to see call counts, average time and worst time in milliseconds. `/sdm perf reset` clears the samples and `/sdm perf off` stops measuring. Timing is off at login. Samples stay on your computer for this session.

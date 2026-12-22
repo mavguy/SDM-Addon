@@ -480,7 +480,13 @@ local function ShowProfile(panel, guid)
 
     local profs = {}
     for _, prof in ipairs(record and record.pr or {}) do
-        profs[#profs + 1] = ("%s %s/%s%s"):format(ns.Paint("gold", prof.nm or "?"), prof.r, prof.m, prof.k and ns.Paint("muted", (" · %d recipes"):format(#prof.k)) or "")
+        local line = ("%s %s/%s"):format(ns.Paint("gold", prof.nm or "?"), prof.r, prof.m)
+        local branch = ns.TradeSpecs.Name(guid, prof.sl)
+        if branch then line = line .. "\n  " .. ns.Paint("acid", branch) end
+        if prof.k then
+            line = line .. ns.Paint("muted", #prof.k == 1 and " · 1 recipe" or (" · %d recipes"):format(#prof.k))
+        end
+        profs[#profs + 1] = line
     end
     p.prof:SetText(#profs > 0 and table.concat(profs, "\n") or ns.Paint("muted", "No professions shared"))
     local note = ns.Profile.Note(guid)

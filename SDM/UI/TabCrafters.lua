@@ -168,11 +168,16 @@ local function Build(panel)
         row.name:SetWordWrap(false)
         row.skill = UI.Text(row, "GameFontHighlightSmall", "grey")
         row.skill:SetPoint("TOPLEFT", 4, -18)
+        row.skill:SetPoint("TOPRIGHT", -81, -18)
+        row.skill:SetWordWrap(false)
     end, function(row, crafter)
         local name = ns.NameOf(crafter.guid)
         row.name:SetText(crafter.online and ns.ColoredName(crafter.guid) or ns.Paint("grey", name))
         local skill = crafter.rank and ("Skill " .. crafter.rank) or ""
-        row.skill:SetText(skill .. (crafter.online and "" or "  ·  Offline"))
+        if crafter.spec then
+            skill = tostring(crafter.rank) .. " · " .. ns.Paint("acid", crafter.spec)
+        end
+        row.skill:SetText(skill .. (crafter.online and "" or " · Offline"))
         row.whisper:SetName(name)
         row.recipeID = d.recipeID
         row.ask:SetShown(row.recipeID ~= nil and crafter.guid ~= ns.MyGUID())
@@ -319,7 +324,7 @@ local function Refresh(panel)
         -- no recipe picked: who has this profession, by skill
         local crafters = {}
         for _, entry in ipairs(ns.Crafters.WithProfession(skillLine)) do
-            crafters[#crafters + 1] = { guid = entry.guid, online = entry.online, rank = ("%d/%d"):format(entry.rank, entry.max) }
+            crafters[#crafters + 1] = { guid = entry.guid, online = entry.online, spec = entry.spec, rank = ("%d/%d"):format(entry.rank, entry.max) }
         end
         local name = ""
         for _, option in ipairs(options) do

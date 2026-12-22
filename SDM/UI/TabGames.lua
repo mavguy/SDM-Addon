@@ -1,5 +1,5 @@
--- Monkeying Around. Build the two real-time games on first use.
--- Their sessions pause independently and keep the word draft intact.
+-- Monkeying Around. Build the extra games on first use. Preserve each
+-- game's state and release keyboard focus when the player switches tabs.
 local _, ns = ...
 local UI, Games, C = ns.UI, ns.Games, ns.COLORS
 local WORD_TITLE = "Monkey Word"
@@ -80,16 +80,22 @@ end
 
 local function Refresh(panel)
     if not panel.clock then panel.clock = C_Timer.NewTicker(5, panel.checkDay) end
-    if panel.selected == "fruit" or panel.selected == "keg" then
+    if panel.selected == "fruit" or panel.selected == "keg" or panel.selected == "punch" then
         panel.showFruit, panel.showKeg = panel.selected == "fruit", panel.selected == "keg"
-        panel.selected = nil
+        panel.showPunch, panel.selected = panel.selected == "punch", nil
     end
-    local arcade, keg = panel.showFruit == true, panel.showKeg == true
+    local arcade, keg, punch = panel.showFruit == true, panel.showKeg == true, panel.showPunch == true
+    local word = not arcade and not keg and not punch
     panel.pickFruit:SetSelected(arcade)
     if panel.pickKeg then panel.pickKeg:SetSelected(keg) end
-    panel.pickWord:SetSelected(not arcade and not keg)
-    if (arcade or keg) and panel.box:HasFocus() then panel.box:ClearFocus() end
-    panel.word:SetShown(not arcade and not keg)
+    if panel.pickPunch then panel.pickPunch:SetSelected(punch) end
+    panel.pickWord:SetSelected(word)
+    if not word and panel.box:HasFocus() then panel.box:ClearFocus() end
+    panel.word:SetShown(word)
+    if not punch and panel.punch and panel.punch:IsShown() then
+        UI.HidePunch(panel.punch)
+        panel.punch:Hide()
+    end
     if not arcade and panel.fruit and panel.fruit:IsShown() then
         UI.PauseFruit(panel.fruit)
         panel.fruit:Hide()
@@ -107,6 +113,11 @@ local function Refresh(panel)
         if not panel.keg then panel.keg = UI.BuildKeg(panel) end
         panel.keg:Show()
         UI.RefreshKeg(panel.keg)
+        return
+    elseif punch then
+        if not panel.punch then panel.punch = UI.BuildPunch(panel) end
+        panel.punch:Show()
+        UI.RefreshPunch(panel.punch)
         return
     end
 
@@ -197,7 +208,7 @@ local function BuildEntry(panel, game)
             box:SetText("")
         end
         UI.Refresh()
-        if box:IsShown() and not panel.showFruit and not panel.showKeg then box:SetFocus() else box:ClearFocus() end
+        if box:IsShown() and panel.word:IsShown() then box:SetFocus() else box:ClearFocus() end
     end
     panel.guess = UI.FlatButton(game, "Guess", 108, 36, Play)
     panel.guess:SetPoint("LEFT", box, "RIGHT", 8, 0)
@@ -229,7 +240,7 @@ end
 
 local function BuildKeyboard(panel, side)
     local function Edit(key)
-        if not panel.activeRow or panel.showFruit or panel.showKeg then return end
+        if not panel.activeRow or not panel.word:IsShown() then return end
         local box = panel.box
         local text = box:GetText()
         local pos = math.min(box:GetCursorPosition(), #text)
@@ -315,28 +326,26 @@ local function Build(panel)
     local header = UI.Header(panel, "Monkeying Around")
     header:SetPoint("TOPLEFT", 4, -2)
 
-    panel.pickFruit = UI.FlatButton(panel, "Going Bananas", 132, 24, function()
-        panel.showFruit, panel.showKeg = true, false
-        Refresh(panel)
-    end)
-    if UI.BuildKeg then
-        panel.pickKeg = UI.FlatButton(panel, "Keg Wars", 112, 24, function()
-            panel.showFruit, panel.showKeg = false, true
+    local last
+    local function pick(label, width, id, tip)
+        local button = UI.FlatButton(panel, label, width, 24, function()
+            panel.showFruit, panel.showKeg, panel.showPunch = id == "fruit", id == "keg", id == "punch"
             Refresh(panel)
         end)
-        panel.pickKeg:SetPoint("TOPRIGHT", 0, 0)
-        UI.Tip(panel.pickKeg, "Keg Wars", "Challenge a guildmate or practice with Captain Flint.")
-        panel.pickFruit:SetPoint("RIGHT", panel.pickKeg, "LEFT", -5, 0)
-    else
-        panel.pickFruit:SetPoint("TOPRIGHT", 0, 0)
+        if last then button:SetPoint("RIGHT", last, "LEFT", -5, 0)
+        else button:SetPoint("TOPRIGHT", 0, 0) end
+        UI.Tip(button, label, tip)
+        last = button
+        return button
     end
-    UI.Tip(panel.pickFruit, "Going Bananas", "Drop fruit. Merge pairs. Shake the basket.")
-    panel.pickWord = UI.FlatButton(panel, WORD_TITLE, 132, 24, function()
-        panel.showFruit, panel.showKeg = false, false
-        Refresh(panel)
-    end)
-    panel.pickWord:SetPoint("RIGHT", panel.pickFruit, "LEFT", -5, 0)
-    UI.Tip(panel.pickWord, WORD_TITLE, "Five letters. Six tries. One word each day.")
+    if UI.BuildPunch then
+        panel.pickPunch = pick("Monkey Punching", 146, "punch", "Type today's guild story and land a punch.")
+    end
+    if UI.BuildKeg then
+        panel.pickKeg = pick("Keg Wars", 96, "keg", "Challenge a guildmate or practice with Captain Flint.")
+    end
+    panel.pickFruit = pick("Going Bananas", 126, "fruit", "Drop fruit. Merge pairs. Shake the basket.")
+    panel.pickWord = pick(WORD_TITLE, 116, "word", "Five letters. Six tries. One word each day.")
 
     BuildWord(panel)
     panel.checkDay = function()
@@ -345,6 +354,8 @@ local function Build(panel)
             UI.CheckFruit(panel.fruit)
         elseif panel.showKeg then
             UI.CheckKeg(panel.keg)
+        elseif panel.showPunch then
+            UI.CheckPunch(panel.punch)
         elseif panel.lastDay ~= ns.Daily.Today() or panel.reason ~= Games.LockReason(Games.State()) then
             Refresh(panel)
         end
@@ -352,6 +363,7 @@ local function Build(panel)
     panel:SetScript("OnHide", function()
         if panel.fruit then UI.PauseFruit(panel.fruit) end
         if panel.keg then UI.PauseKeg(panel.keg) end
+        if panel.punch then UI.HidePunch(panel.punch) end
         if panel.clock then panel.clock:Cancel() end
         panel.clock = nil
     end)

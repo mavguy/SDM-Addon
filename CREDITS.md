@@ -28,3 +28,11 @@ Artwork: the guild mascot are Sonic Death Monkey's own, from sdmguild.com. Inspi
 Going Bananas uses a Horde emblem supplied by the guild and a transparent adaptation of the supplied shield artwork. Its canyon scene was generated for SDM. The fruit, basket frame and game logic were created for the addon.
 
 The Monkey Word board and Keg Wars illustrations were created for SDM with the help of image generation. The Keg Wars banners use the Horde emblem supplied by the guild. The game logic and duel system were written for SDM.
+
+The Monkey Punching ring, banner and character poses were generated for SDM. The guild supplied the character reference for Violet Sorrengail. The stories, typing game and animation were written for SDM.
+
+### Monkey Coin loot browser
+
+SDM’s built-in raid index uses WoW item IDs, names, quality, equipment types and drop locations from the raid tables in ExehnTV’s [DungeonJournal 3.0.14](https://www.curseforge.com/wow/addons/dungeonjournal/files/10479924). [WoW Forever KB](https://github.com/gBlaku/wow-forever-kb) provided an independent name and quality check where its item list overlapped. The generator in `Tools/build-raid-index.py` organizes those game facts into SDM’s own index. DungeonJournal code, guide text and artwork are excluded. WoW provides the icons and tooltips.
+
+[AtlasLootForever](https://www.curseforge.com/wow/addons/atlaslootforever) informed the raid and boss filters. [Core Loot Manager](https://www.curseforge.com/wow/addons/classic-loot-manager/files/4718992) informed drag-and-drop item selection.

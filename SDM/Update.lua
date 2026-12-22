@@ -1,7 +1,7 @@
 -- Update.lua: "a newer SDM is out" for members on an older version.
 --
 -- Addons can't reach the internet, so the news travels through the guild:
--- every member's record carries the version of SDM that wrote it (record.av,
+-- every member's record carries the published version of SDM (record.av,
 -- LibGuildSync). When a newer one is in use, this client says so:
 --   * one chat line per session, shortly after login and again if a still
 --     newer version turns up;
@@ -24,6 +24,18 @@ ns.Update = Update
 Update.URL = "https://github.com/mavguy/SDM-Addon"
 local MAX_VERSION = 1000000 -- as LibGuildSync: nothing above 99.99.99
 
+-- Raise this only when preparing a public release. The installed build stays
+-- visible in /sdm status. LibGuildSync uses VERSION_NUM for both login hellos
+-- and new records, including those written by the individual game channels.
+local PUBLISHED_VERSION = "1.0.0"
+ns.BUILD_NUM = ns.VERSION_NUM
+local published = math.min(ns.BUILD_NUM, Lib.VersionNumber(PUBLISHED_VERSION))
+
+local function GuildVersion(version)
+    if version == ns.BUILD_NUM then return published end
+    return version
+end
+
 local cached, cachedNewest
 
 -- The newest trusted version in use in the guild (a number), whether or not
@@ -35,7 +47,7 @@ function Update.NewestInGuild()
     local members = ns.Members()
     local count, trusted = {}, {}
     for guid, record in pairs(ns.Records()) do
-        local version = record.av
+        local version = GuildVersion(record.av)
         if members[guid] and type(version) == "number" and version > 0 and version < MAX_VERSION then
             count[version] = (count[version] or 0) + 1
             if ns.IsOfficer(guid) then
@@ -65,7 +77,7 @@ function Update.Available()
             newest = 0
         end
         -- remembered for the next login; forgotten once we have caught up
-        ns.state.newestSeen = newest > ns.VERSION_NUM and newest or nil
+        ns.state.newestSeen = newest > ns.BUILD_NUM and newest or nil
         cached = ns.state.newestSeen or false
     end
     return cached or nil
@@ -144,10 +156,26 @@ local function Quiet(namespace)
         return print(message, ...)
     end
 end
-Quiet(ns)
-Quiet(ns.F)
-Quiet(ns.P)
-Quiet(ns.G)
+
+function Update.Configure(channel)
+    Quiet(channel)
+    if published == ns.BUILD_NUM then return end
+    channel.VERSION_NUM = published
+
+    -- A cached alt or relayed record can still carry the original preview
+    -- stamp. Only change that stamp in the serialized copy, never the source.
+    local pack = channel.Pack
+    local write = pack.WriteRecord
+    function pack.WriteRecord(writer, guid, record, ...)
+        if record.av == ns.BUILD_NUM then
+            local copy = {}
+            for k, v in pairs(record) do copy[k] = v end
+            copy.av = published
+            record = copy
+        end
+        return write(writer, guid, record, ...)
+    end
+end
 
 ns.On("DataChanged", Forget)
 ns.On("RosterUpdated", Forget)

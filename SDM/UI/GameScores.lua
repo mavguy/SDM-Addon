@@ -25,6 +25,7 @@ function UI.GameSide(parent, title)
 end
 
 local function Result(item, period, units)
+    if item.wpm then return ("%.1f WPM"):format(item.wpm) end
     if item.w then return ("%d W  ·  %d L"):format(item.w,item.l) end
     if item.score then
         return ("%.0f"):format(item.score) .. (units and " pts" or "")
@@ -48,6 +49,11 @@ local function MakeRow(row)
     if row.name.SetNonSpaceWrap then row.name:SetNonSpaceWrap(true) end
     if row.name.SetMaxLines then row.name:SetMaxLines(2) end
     UI.Tip(row, function(self) return ns.NameOf(self.item.person) end, function(self)
+        if self.item.wpm then
+            local item = self.item
+            return ("%.1f WPM  ·  %d%% accuracy\n%.2fs  ·  %s"):format(item.wpm,
+                ns.Punch.Accuracy(ns.Punch.LENGTH,item.errors), item.ms/1000, date("!%b %d",item.d*ns.DAY))
+        end
         if self.item.score then
             return ("%.0f points\nBest finish across linked characters. Ties share a place."):format(self.item.score)
         end

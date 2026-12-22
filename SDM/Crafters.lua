@@ -28,20 +28,20 @@ local function Plain(value)
 end
 
 local function ReadProfessions()
+    if not GetProfessions or not GetProfessionInfo then return end
+    -- The result has gaps. Read it once, and keep the last good snapshot
+    -- if either API is temporarily unavailable.
+    local indices = { pcall(GetProfessions) }
+    if not indices[1] then return end
     local found = {}
-    if not GetProfessions then
-        return found
-    end
-    local indices = { GetProfessions() }
-    for order = 1, select("#", GetProfessions()) do
-        local index = indices[order]
-        if index then
-            local name, _, rank, maxRank, _, _, skillLine = ns.Try(GetProfessionInfo, index)
-            name, rank, maxRank, skillLine = Plain(name), Plain(rank), Plain(maxRank), Plain(skillLine)
-            if type(skillLine) == "number" and skillLine > 0 and type(rank) == "number" then
-                found[skillLine] = { r = rank, m = maxRank or rank, nm = type(name) == "string" and name or nil }
-            end
-        end
+    indices[1] = nil
+    for _, value in pairs(indices) do
+        local index = Lib.Number(value)
+        if not index then return end
+        local name, _, rank, maxRank, _, _, skillLine = ns.Try(GetProfessionInfo, index)
+        name, rank, maxRank, skillLine = Plain(name), Lib.Number(rank), Lib.Number(maxRank), Lib.Number(skillLine)
+        if not skillLine or skillLine <= 0 or not rank then return end
+        found[skillLine] = { r = rank, m = maxRank or rank, nm = type(name) == "string" and name or nil }
     end
     return found
 end
@@ -53,6 +53,7 @@ function Crafters.UpdateLevels()
     end
     record.pr = record.pr or {}
     local found = ReadProfessions()
+    if not found then return end
     local trustDrops = GetTime() - (ns.loginTime or 0) > 10
     local old = {}
     for _, prof in ipairs(record.pr) do
@@ -93,6 +94,7 @@ function Crafters.UpdateLevels()
         record.pr = list
         ns.Touch(record, "P")
     end
+    ns.TradeSpecs.Refresh(record.pr)
 end
 
 -- Recipes ------------------------------------------------------------------------------------
@@ -260,6 +262,7 @@ end
 -- /sdm scan: what the last read found, to track down a profession that
 -- doesn't show its recipes.
 function Crafters.Report()
+    Crafters.UpdateLevels()
     Crafters.retries = 0
     Crafters.ScanOpenProfession()
     local scan = Crafters.lastScan or {}
@@ -270,7 +273,9 @@ function Crafters.Report()
     local mine = {}
     local record = ns.MyRecord()
     for _, prof in ipairs(record and record.pr or {}) do
-        mine[#mine + 1] = ("%s (%d): %s recipes"):format(prof.nm or "?", prof.sl, prof.k and #prof.k or "no")
+        local branch = ns.TradeSpecs.Name(ns.MyGUID(), prof.sl)
+        mine[#mine + 1] = ("%s (%d)%s: %s recipes"):format(prof.nm or "?", prof.sl,
+            branch and (" · " .. branch) or "", prof.k and #prof.k or "no")
     end
     ns.Print("  your professions: %s", #mine > 0 and table.concat(mine, "; ") or "none read yet")
 end
@@ -643,14 +648,15 @@ local function ByOnlineThenName(a, b)
     return ns.NameOf(a.guid) < ns.NameOf(b.guid)
 end
 
--- A recipe's crafters still in the guild, online first: { { guid, online, rank } }.
+-- A recipe's crafters still in the guild, online first: { { guid, online, rank, spec } }.
 function Crafters.CraftersOf(entry)
     local members = ns.Members()
     local list = {}
     for _, crafter in ipairs(entry and entry.crafters or {}) do
         local member = members[crafter.guid]
         if member then
-            list[#list + 1] = { guid = crafter.guid, online = member.on == true, rank = crafter.rank, t = crafter.t }
+            list[#list + 1] = { guid = crafter.guid, online = member.on == true, rank = crafter.rank,
+                t = crafter.t, spec = ns.TradeSpecs.Name(crafter.guid, crafter.sl) }
         end
     end
     table.sort(list, ByOnlineThenName)
@@ -745,7 +751,7 @@ function Crafters.Search(text, skillLine, limit, options)
     return list
 end
 
--- Members with a profession (for browsing without a search): { { guid, rank, max, recipes } }.
+-- Members with a profession (for browsing without a search): { { guid, rank, max, recipes, spec } }.
 function Crafters.WithProfession(skillLine)
     local list = {}
     local members = ns.Members()
@@ -753,7 +759,8 @@ function Crafters.WithProfession(skillLine)
         if members[guid] then
             for _, prof in ipairs(record.pr or {}) do
                 if prof.sl == skillLine then
-                    list[#list + 1] = { guid = guid, rank = prof.r, max = prof.m, recipes = type(prof.k) == "table" and #prof.k or nil, online = members[guid].on == true, t = record.t }
+                    list[#list + 1] = { guid = guid, rank = prof.r, max = prof.m, spec = ns.TradeSpecs.Name(guid, skillLine),
+                        recipes = type(prof.k) == "table" and #prof.k or nil, online = members[guid].on == true, t = record.t }
                 end
             end
         end
@@ -777,4 +784,10 @@ end
 ns.OnGameEvent("SKILL_LINES_CHANGED", function()
     ns.Debounce("ProfessionLevels", 1, Crafters.UpdateLevels)
 end)
-ns.On("Ready", Crafters.UpdateLevels)
+ns.On("HomeReady", function()
+    Crafters.UpdateLevels()
+    -- Recheck once after the login grace period for delayed skills/spells.
+    ns.Debounce("VerifyProfessions", 12, function()
+        if ns.ActiveGuild() then Crafters.UpdateLevels() end
+    end)
+end)

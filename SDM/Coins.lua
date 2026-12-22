@@ -388,6 +388,52 @@ local function OwnLedger()
     return record
 end
 
+-- A completed auction can post the winner's accrued earnings and purchase
+-- together. Keep the existing adjustment format so older peers see both.
+-- Validate the whole batch against the merged ledger before changing it.
+function Coins.RaidRoom()
+    local record = OwnLedger()
+    return record and math.max(0, Coins.MAX_ENTRIES - #record.e) or 0
+end
+
+function Coins.CommitRaid(rows)
+    if not ns.ActiveGuild() or not ns.IsOfficer() then return false, "Officer required." end
+    local record = OwnLedger()
+    if not record then return false, "Ledger unavailable." end
+    local ledger, seen, delta, batch = Coins.Build(), {}, {}, {}
+    for _, row in ipairs(rows) do
+        local id, m, a = row.id, row.m, row.a
+        if type(id) ~= "string" or not id:match("^D:[%w:.-]+$") or #id > 64 or seen[id]
+                or not IsGUID(m) or not ns.Members()[m] or not ns.IsMain(m) or not ns.IsMemberPlus(m)
+                or type(a) ~= "number" or a == 0 or math.abs(a) > 10000 or a ~= math.floor(a)
+                or type(row.r) ~= "string" or strtrim(row.r) == "" then
+            return false, "Check the receipt and main link."
+        end
+        seen[id] = true
+        local old, reason = ledger.entries[id], ns.Clip(row.r, LIM.reason)
+        if old then
+            if not ledger.valid[id] or ledger.voided[id] or old.k ~= K.adjust or old.m ~= m
+                    or old.a ~= a or old.r ~= reason or Coins.AuthorOf(old) ~= ns.MyGUID() then
+                return false, "Conflicting or reversed receipt. Review coin history."
+            end
+        else
+            delta[m] = (delta[m] or 0) + a
+            batch[#batch + 1] = {id=id, k=K.adjust, m=m, a=a, r=reason, t=Lib.Now()}
+        end
+    end
+    if #batch == 0 then return true end
+    if #batch > Coins.RaidRoom() then return false, "Officer ledger full. Keep this raid for recovery." end
+    for main, amount in pairs(delta) do
+        if amount < 0 and (ledger.balances[main] or 0) + amount < 0 then
+            return false, "Balance changed. Review this purchase."
+        end
+    end
+    for _, entry in ipairs(batch) do record.e[#record.e + 1] = entry end
+    Coins.Invalidate()
+    Data.TouchOwn(record, "E")
+    return true
+end
+
 local function Holds(record, id)
     for _, entry in ipairs(record.e) do
         if entry.id == id then
@@ -401,6 +447,12 @@ local function Add(entry)
     local record = OwnLedger()
     if not record or Holds(record, entry.id) then
         return false
+    end
+    local reserved = ns.DKP and ns.DKP.ReservedSlots and ns.DKP.ReservedSlots() or 0
+    if reserved > 0 then
+        local id = "D:" .. ns.DKP.run.id .. ":P"
+        if entry.k == K.reversal and entry.x and entry.x:sub(1, #id) == id then reserved = reserved - 1 end
+        if #record.e + reserved >= Coins.MAX_ENTRIES then return false end
     end
     if #record.e >= Coins.MAX_ENTRIES then
         -- make room: the oldest copy of another officer's entry goes first
@@ -508,8 +560,9 @@ function Coins.Mirror()
     end
     local ledger = Coins.Build()
     local added = false
+    local limit = Coins.MAX_ENTRIES - (ns.DKP and ns.DKP.ReservedSlots and ns.DKP.ReservedSlots() or 0)
     for id, entry in pairs(ledger.entries) do
-        if ledger.valid[id] and (entry.k == K.adjust or entry.k == K.reversal) and not Holds(record, id) and #record.e < Coins.MAX_ENTRIES then
+        if ledger.valid[id] and (entry.k == K.adjust or entry.k == K.reversal) and not Holds(record, id) and #record.e < limit then
             local copy = {}
             for key, value in pairs(entry) do
                 copy[key] = value
