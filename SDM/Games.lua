@@ -16,7 +16,7 @@
 -- goes into the record of the character that finished it.
 --
 -- The first finish of a main or linked alt counts each realm day. The board
--- shows each player's best win of the month: fewest tries, ties share a place.
+-- scores each solved puzzle from six points in one try down to one in six.
 local _, ns = ...
 local Lib = LibGuildSync
 local G = ns.G
@@ -511,24 +511,25 @@ function Games.Board(game, day, period)
             end
         end
         if next(first) then
-            local wins, best = 0, nil
+            local wins, points, best = 0, 0, nil
             for _, result in pairs(first) do
                 if game ~= Games.FIVE or result.n <= Games.TRIES then
                     wins = wins + 1
+                    points = points + (game == Games.FIVE and Games.TRIES + 1 - result.n or 0)
                     if not best or result.n < best.n or (result.n == best.n and result.t < best.t) then
                         best = result
                     end
                 end
             end
             if best then
-                list[#list + 1] = { guid = person, person = person, wins = wins, n = best.n, t = best.t, d = best.d }
+                list[#list + 1] = { guid = person, person = person, wins = wins, points = points, n = best.n, t = best.t, d = best.d }
             end
             wipe(first)
         end
     end
     table.sort(list, function(a, b)
-        if a.n ~= b.n then
-            return a.n < b.n
+        if a.points ~= b.points then
+            return a.points > b.points
         elseif a.t ~= b.t then
             return a.t < b.t
         end
@@ -536,7 +537,7 @@ function Games.Board(game, day, period)
     end)
     for i, row in ipairs(list) do
         local prev = list[i - 1]
-        row.place = prev and prev.n == row.n and prev.place or i
+        row.place = prev and prev.points == row.points and prev.place or i
     end
     cache = cache or {}
     cache[key] = list

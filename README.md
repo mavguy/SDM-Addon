@@ -139,7 +139,7 @@ Open `/sdm games` and choose **Monkey Word**, **Going Bananas**, **Keg Wars** or
 - **Six tries.** Click the board or the gold field below it to type, or use the on-screen keyboard. Enter five letters and press Enter or click **Guess**. Green means the right spot, gold means the letter belongs elsewhere and grey means absent or already accounted for. Any five letters count.
 - **One game per realm day.** You can type during the guild check at login. When **Guess** lights up, submit your first guess to start. Switch characters on that account to resume. A win or six misses ends the game for the day.
 - **Playing on multiple accounts?** Link your alts in **Roster** and run SDM 0.6.0 or later on each account. Once a start or finish reaches the other account, it cannot start a second game that day. Unlinked characters, older clients and accounts that never receive the update can still play independently.
-- **High scores** shows each player's best puzzle of the month. Fewest tries ranks first and ties share a place. A new month starts on the first at midnight realm time.
+- **High scores** ranks this month's total points. Solving in one try earns 6 points, two tries earns 5, down to 1 point in six tries. Losses earn no points. Equal scores share a place. A new month starts on the first at midnight realm time.
 - **Scoring** combines a main and its linked alts under the main's name. If two accounts played before syncing, the first completed game counts, even if it was a loss.
 
 #### Going Bananas

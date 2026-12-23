@@ -292,7 +292,7 @@ local function BuildKeyboard(panel, side)
     end
 end
 
-local WORD_TIP = "Your best puzzle of the month counts. Fewest tries ranks first. Ties share a place.\nOne game a day across linked accounts. Scores use your main's name."
+local WORD_TIP = "Each solved puzzle earns 6 points in one try, down to 1 point in six tries. Losses earn no points. Most points ranks first; ties share a place.\nOne game a day across linked accounts. Scores use your main's name."
 
 local function BuildWord(panel)
     local game = CreateFrame("Frame", nil, panel)

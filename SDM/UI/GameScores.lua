@@ -1,5 +1,5 @@
 -- Monkeying Around. All games use the same 352 x 438 side panel and
--- six-row, scrollable standings: each player's best score of the month.
+-- six-row, scrollable monthly standings.
 local _, ns = ...
 local UI = ns.UI
 
@@ -30,7 +30,8 @@ local function Result(item, units)
     if item.score then
         return ("%.0f"):format(item.score) .. (units and " pts" or "")
     end
-    return item.n == 1 and "1 try" or (item.n .. " tries")
+    local wins = item.wins == 1 and "1 win" or (item.wins .. " wins")
+    return item.points .. " pts · " .. wins
 end
 
 local function MakeRow(row)
@@ -56,7 +57,7 @@ local function MakeRow(row)
         end
         if self.item.n then
             local item = self.item
-            return ("Best: %s  ·  %s\n%d solved this month"):format(Result(item), date("!%b %d",item.d*ns.DAY), item.wins)
+            return ("Best: %d %s  ·  %s\n%d solved this month"):format(item.n, item.n == 1 and "try" or "tries", date("!%b %d",item.d*ns.DAY), item.wins)
         end
         return self.points:GetText()
     end)

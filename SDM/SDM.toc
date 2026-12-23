@@ -2,7 +2,7 @@
 ## Title: |cffd4a24cSDM|r - Sonic Death Monkey
 ## Notes: The Sonic Death Monkey guild addon: roster and profiles, news, officer board, Events, polls, crafters, Fresh Monkeys, Monkey Coins, mini-games and guildmates on the map.
 ## Author: Sonic Death Monkey (sdmguild.com)
-## Version: 1.0.1
+## Version: 1.0.2
 ## Dependencies: LibGuildSync
 ## SavedVariables: SDMDB, SDMFleasDB, SDMPollsDB, SDMGamesDB, SDMKegDB, SDMTradesDB, SDMPunchDB, SDMSettings, SDMState, SDMExport
 ## IconTexture: Interface\AddOns\SDM\Media\Tabard64

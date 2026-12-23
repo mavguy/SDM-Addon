@@ -3,6 +3,10 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 1.0.2 (2026-12-23)
+
+- Monkey Word awards points for every solved puzzle: 6 for one try down to 1 for six tries. Monthly standings show points and wins.
+
 ## 1.0.1 (2026-12-23)
 
 **Monkeying Around**
