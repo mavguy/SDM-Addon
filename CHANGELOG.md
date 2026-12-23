@@ -3,6 +3,21 @@
 What changed in each version of SDM, the Sonic Death Monkey guild addon, newest first.
 `/sdm status` shows the version you're running. To update, see "Updating" in the README.
 
+## 1.0.1 (2026-12-23)
+
+**Monkeying Around**
+
+- Every game now has one monthly scoreboard. The daily and weekly boards are gone. Monkey Word, Going Bananas and Monkey Punching show each player's best score of the month. Keg Wars shows the month's wins and losses.
+- Monkey Word ranks your best puzzle: fewest tries first, and ties share a place.
+- Monkey Punching no longer drops past races when the game loads before the realm clock is ready.
+- **Replay punch** stays after your third Monkey Punching attempt, even if you reload.
+
+**Monkey Coins**
+
+- Rejects officer adjustments forged in non-officers' ledgers.
+- Entries can be undone for 28 days. After that, officers add or remove coins instead.
+- The bid card and its countdown always open in front of SDM's other windows.
+
 ## 1.0.0 (2026-12-21)
 
 **Monkey Coin raid bidding**

@@ -39,21 +39,19 @@ local function Paint(tile, letter, mark, style)
 end
 
 local function Standings(panel, day)
-    local board = Games.Board(nil, day, panel.period)
+    local board = Games.Board(nil, day, "month")
     if board == panel.list.items then return end
-    local start = Games.PeriodStart(panel.period, day)
+    local start = Games.PeriodStart("month", day)
     local last = date("!%b %d", day * ns.DAY)
     local range = start == day and last or (date("!%b %d", start * ns.DAY) .. " - " .. last)
     panel.range:SetText(range .. " · Realm time")
     local me = ns.MyGUID()
     local main = me and (ns.MainOf(me) or me)
-    local mine, rank
-    for i, entry in ipairs(board) do
-        if entry.person == main then mine, rank = entry, i break end
+    local mine
+    for _, entry in ipairs(board) do
+        if entry.person == main then mine = entry break end
     end
-    local keep = panel.lastPeriod == panel.period and panel.lastDay == day
-    UI.ShowGameScores(panel, board, mine, rank, keep)
-    panel.lastPeriod, panel.lastDay = panel.period, day
+    UI.ShowGameScores(panel, board, mine, mine and mine.place, day)
 end
 
 -- During typing only the active row and the input buttons can change.
@@ -156,6 +154,7 @@ local function Refresh(panel)
     else
         panel.answer:SetText(over and (reason or Games.Reveal(state)) or "")
     end
+    panel.lastDay = state.d
     Draft(panel)
     Standings(panel, state.d)
 end
@@ -293,11 +292,7 @@ local function BuildKeyboard(panel, side)
     end
 end
 
-local function WordTip(period)
-    local order = period == "day" and "Fewest tries, then earliest win."
-        or "Most wins, then fewest total tries, then earliest finish."
-    return order .. "\nOne game a day across linked accounts. Scores use your main's name."
-end
+local WORD_TIP = "Your best puzzle of the month counts. Fewest tries ranks first. Ties share a place.\nOne game a day across linked accounts. Scores use your main's name."
 
 local function BuildWord(panel)
     local game = CreateFrame("Frame", nil, panel)
@@ -319,7 +314,7 @@ local function BuildWord(panel)
     panel.count:SetPoint("RIGHT", side.help, "LEFT", -14, 0)
     UI.Tip(side.help, WORD_TITLE, "Find the five-letter word in six tries. Click the board to type or use the letter buttons. You can type during the guild check. Once Guess lights up, press Enter or click Guess.\n\nGreen is in the right spot. Gold belongs elsewhere. Gray is absent or already accounted for.\n\nOne puzzle per main each realm day. Your guesses stay private. The next word arrives at midnight.")
     BuildKeyboard(panel, side)
-    UI.GameScores(panel, side, Refresh, WordTip, "Nobody yet.")
+    UI.GameScores(panel, side, WORD_TIP, "Nobody yet.")
 end
 
 local function Build(panel)

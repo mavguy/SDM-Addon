@@ -227,7 +227,8 @@ local function Build(panel)
             meta = meta .. ns.Paint("red", (" · undone%s: %s"):format(by and (" by " .. ns.NameOf(by)) or "", undo.r or "no reason"))
         end
         row.meta:SetText(meta)
-        row.undo:SetShown(ns.IsOfficer() and not undo and not isUndo)
+        row.undo:SetShown(ns.IsOfficer() and not undo and not isUndo and entry.k ~= Coins.KIND.opening
+            and LibGuildSync.Now() - entry.t <= Coins.UNDO_DAYS * ns.DAY)
         row.undo:SetScript("OnClick", function()
             UndoDialog(entry)
         end)

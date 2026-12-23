@@ -125,7 +125,7 @@ function UI.DrawPunchRing(g, now)
     end
     local win = elapsed and elapsed >= .29
     if win and not f.medal:IsShown() then
-        f.speed:SetText(("%.1f WPM!"):format(P.Speed(r.ms)))
+        f.speed:SetText(("%.1f WPM!"):format(P.Speed(g.punch)))
         f.medal:Show()
     elseif not win and f.medal:IsShown() then
         f.medal:Hide()

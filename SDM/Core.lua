@@ -204,14 +204,21 @@ function ns.ServerOffset()
     if serverOffset and math.abs(now - serverOffsetAt) < 600 then
         return serverOffset
     end
+    local offset
     local calendar = C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime and ns.Try(C_DateAndTime.GetCurrentCalendarTime)
     if type(calendar) == "table" and type(Lib.Plain(calendar.year)) == "number" and calendar.monthDay then
-        serverOffset = Round(ns.UTCTime(calendar.year, calendar.month, calendar.monthDay, calendar.hour, calendar.minute) - now)
-    else
-        serverOffset = ns.LocalOffset(now)
+        offset = Round(ns.UTCTime(calendar.year, calendar.month, calendar.monthDay, calendar.hour, calendar.minute) - now)
     end
-    serverOffsetAt = now
-    return serverOffset
+    -- The calendar clock may not be set while the game is still loading. Use
+    -- the computer's time zone until it answers, and don't remember either
+    -- before login: a wrong offset moves results to another day.
+    if not offset or offset < -12 * 3600 or offset > 14 * 3600 then
+        return ns.LocalOffset(now)
+    end
+    if ns.loginServerTime then
+        serverOffset, serverOffsetAt = offset, now
+    end
+    return offset
 end
 
 function ns.TimeOffset(timestamp)

@@ -5,23 +5,28 @@
 -- The ledger travels on its own LibGuildSync channel (ns.F). Each member's
 -- ledger record holds the entries they wrote: { e = { entry, ... } }, an
 -- entry being
---   id  unique: "R:<recruit GUID>", "A:<author GUID>:<time>:<n>", "V:<id>"
---   k   kind: 1 recruit reward, 2 officer adjustment, 3 boss kill (coming
---       soon), 4 Monkey Coin raid spend (coming soon), 5 reversal of another entry
+--   id  unique: "R:<recruit GUID>", "A:<author GUID>:<time>:<n>", "V:<id>",
+--       "D:<raid>:<receipt>" (kind 2), "B:<cutoff>:<author GUID>:<character>"
+--   k   kind: 1 recruit reward, 2 officer adjustment or raid receipt, 3 boss
+--       kill (unused), 4 balance brought forward, 5 reversal of another entry
 --   m   the character who earns (or loses) the coins; they count for its main
 --   a   amount (negative to take coins away)
 --   t   when; au author (another officer's, for a mirrored copy)
---   r   reason; x the entry a reversal voids; j a recruit's join time
+--   r   reason; x the entry a reversal voids; j a recruit's join time, or how
+--       many entries a brought-forward set has
 --
--- Entries are only ever added. An entry counts once however many records
--- hold it, and only when its rules hold for the reader:
+-- An entry counts once however many records hold it, and only when its rules
+-- hold for the reader:
 --   recruit reward: written by a Member+ (the inviter's own client or an
 --     officer's), at least 7 days after the join, once per recruited
 --     character; alts don't count (a recruit linked as anyone's alt, even
 --     later, earns nothing);
---   adjustment and reversal: written by an officer, or held by one. Officers'
---     clients copy each other's adjustments into their own ledger, so coins
---     survive an officer leaving or being demoted.
+--   adjustment and reversal: held by an officer. The author's own copy decides
+--     what it says, then the earliest officer's copy. Officers' clients copy
+--     each other's adjustments into their own ledger, so coins survive an
+--     officer leaving or being demoted.
+--
+-- A ledger holds at most 500 entries. Preserve individual entries for older clients.
 local _, ns = ...
 local Lib = LibGuildSync
 local F = ns.F
@@ -30,12 +35,14 @@ local Pack, Data = F.Pack, F.Data
 local Coins = {}
 ns.Coins = Coins
 
-Coins.KIND = { recruit = 1, adjust = 2, boss = 3, spend = 4, reversal = 5 }
+Coins.KIND = { recruit = 1, adjust = 2, boss = 3, opening = 4, reversal = 5 }
 local K = Coins.KIND
 Coins.RECRUIT_COINS = 5
 Coins.RECRUIT_DAYS = 7
 Coins.REJOIN_DAYS = 90
 Coins.MAX_ENTRIES = 500
+-- Officers can undo entries for 28 days.
+Coins.UNDO_DAYS = 28
 
 local LIM = { id = 80, guid = 40, reason = 80 }
 Pack.LIMITS = { text = 80, list = 10 }
@@ -163,19 +170,93 @@ function Data.NewOwnRecord()
     return { t = 0, e = {} }
 end
 
--- Our ledger from someone else's copy (a reinstall): keep every entry.
+-- Brought-forward sets --------------------------------------------------------------------
+
+-- The latest complete set per author among a record's entries: { [author GUID]
+-- = { at = cutoff, list = entries } }.
+local function Openings(entries, holder)
+    local sets, best = {}, {}
+    for _, entry in ipairs(entries) do
+        if entry.k == K.opening then
+            local at, author, who = entry.id:match("^B:(%d+):([^:]+):([^:]+)$")
+            at = tonumber(at)
+            if at and author == (entry.au or holder) and at <= entry.t
+                    and (who == entry.m or who == "0" and entry.a == 0) then
+                local key = at .. ":" .. author
+                local set = sets[key] or { at = at, author = author, size = entry.j, list = {} }
+                sets[key] = set
+                set.list[#set.list + 1] = entry
+                set.marked = set.marked or who == "0"
+                if entry.j ~= set.size then
+                    set.size = nil
+                end
+            end
+        end
+    end
+    for _, set in pairs(sets) do
+        local other = best[set.author]
+        if set.marked and set.size == #set.list and (not other or set.at > other.at) then
+            best[set.author] = set
+        end
+    end
+    return best
+end
+
+-- The entries left once a record's own sets stand in for older ones. gone:
+-- more ids known to be brought forward, whose reversals have done their work.
+local function Pruned(entries, holder, gone)
+    local sets, dropped, list = Openings(entries, holder), {}, {}
+    local function Covered(entry)
+        local set = sets[entry.au or holder]
+        return entry.k == K.adjust and set ~= nil and entry.t <= set.at
+    end
+    local current = {}
+    for _, set in pairs(sets) do
+        for _, entry in ipairs(set.list) do
+            current[entry] = true
+        end
+    end
+    for _, entry in ipairs(entries) do
+        if Covered(entry) then
+            dropped[entry.id] = true
+        end
+    end
+    for _, entry in ipairs(entries) do
+        local drop = dropped[entry.id] or (entry.k == K.opening and not current[entry])
+            or (entry.k == K.reversal and (dropped[entry.x or ""] or gone and gone[entry.x or ""]))
+        if not drop then
+            list[#list + 1] = entry
+        end
+    end
+    return list
+end
+
+-- Our ledger from someone else's copy (a reinstall): keep every entry, except
+-- those our brought-forward balance already covers.
 function Data.AdoptOwn(own, record)
     local have, took = {}, false
     own.e = own.e or {}
     for _, entry in ipairs(own.e) do
         have[entry.id] = true
     end
+    local all = {}
+    for _, entry in ipairs(own.e) do
+        all[#all + 1] = entry
+    end
     for _, entry in ipairs(record.e or {}) do
-        if not have[entry.id] and #own.e < Coins.MAX_ENTRIES then
-            own.e[#own.e + 1] = entry
-            have[entry.id] = true
-            took = true
+        if not have[entry.id] then
+            all[#all + 1] = entry
         end
+    end
+    all = Pruned(all, ns.playerGUID)
+    if #all > Coins.MAX_ENTRIES then
+        return false
+    end
+    for _, entry in ipairs(all) do
+        took = took or not have[entry.id]
+    end
+    if took then
+        own.e = all
     end
     return took
 end
@@ -191,9 +272,11 @@ local function LedgerRecords()
     return guild and guild.members or {}
 end
 
--- Builds the ledger: { entries = { [id] = entry with .holders }, valid =
--- { [id] = true }, voided = { [id] = reversal }, balances = { [main GUID] =
--- coins }, history = { [main GUID] = { entries newest first } } }.
+-- Builds the ledger: { entries = { [id] = the copy that counts }, valid =
+-- { [id] = true }, authors = { [id] = GUID }, firsthand = { [id] = true when
+-- its author, still an officer, holds it }, folded = { [id] = true when a
+-- brought-forward balance covers it }, voided = { [id] = reversal }, balances =
+-- { [main GUID] = coins }, history = { [main GUID] = { entries newest first } } }.
 local cache
 
 function Coins.Invalidate()
@@ -232,44 +315,68 @@ function Coins.Build()
     if cache then
         return cache
     end
-    local entries, holders = {}, {}
-    for holder, record in pairs(LedgerRecords()) do
-        for _, entry in ipairs(record.e or {}) do
-            local kept = entries[entry.id]
-            if not kept or entry.t < kept.t then
-                entries[entry.id] = entry
+    local records, officers, openings = LedgerRecords(), {}, {}
+    for holder, record in pairs(records) do
+        if ns.IsOfficer(holder) then
+            officers[holder] = true
+            for author, set in pairs(Openings(record.e or {}, holder)) do
+                local other = openings[author]
+                set.holder = holder
+                if not other or set.at > other.at or set.at == other.at and other.holder ~= author
+                        and (holder == author or holder < other.holder) then
+                    openings[author] = set
+                end
             end
-            holders[entry.id] = holders[entry.id] or {}
-            holders[entry.id][holder] = AuthorOf(entry, holder)
         end
     end
 
-    local valid = {}
-    for id, entry in pairs(entries) do
-        local ok = false
-        for holder, author in pairs(holders[id]) do
-            if entry.k == K.recruit then
-                -- the copy's own author must qualify
-                if author == holder and RecruitValid(entry, author) then
-                    ok = true
-                end
-            elseif entry.k == K.adjust or entry.k == K.reversal then
-                if ns.IsOfficer(author) or ns.IsOfficer(holder) then
-                    ok = true
-                end
-            end
-            if ok then
-                break
+    -- Every copy is judged by itself, so one that doesn't count can't change
+    -- or stand behind one that does.
+    local entries, valid, authors, firsthand, folded, keepers = {}, {}, {}, {}, {}, {}
+    local function Consider(entry, holder, author)
+        local id, kept = entry.id, entries[entry.id]
+        local own = holder == author
+        if kept then
+            local keptOwn = keepers[id] == authors[id]
+            if own ~= keptOwn then
+                if keptOwn then return end
+            elseif entry.t ~= kept.t then
+                if entry.t > kept.t then return end
+            elseif holder > keepers[id] then
+                return
             end
         end
-        valid[id] = ok or nil
+        entries[id], valid[id], authors[id], keepers[id] = entry, true, author, holder
+        firsthand[id] = own and officers[holder] or nil
+    end
+    for holder, record in pairs(records) do
+        for _, entry in ipairs(record.e or {}) do
+            local author = AuthorOf(entry, holder)
+            if entry.k == K.recruit then
+                if author == holder and RecruitValid(entry, author) then
+                    Consider(entry, holder, author)
+                end
+            elseif officers[holder] and (entry.k == K.adjust or entry.k == K.reversal) then
+                local set = openings[author]
+                if entry.k == K.adjust and set and entry.t <= set.at then
+                    folded[entry.id] = true
+                else
+                    Consider(entry, holder, author)
+                end
+            end
+        end
+    end
+    for author, set in pairs(openings) do
+        for _, entry in ipairs(set.list) do
+            Consider(entry, set.holder, author)
+        end
     end
 
     -- Reversals void their target (a reversal of a reversal restores it).
     local voided = {}
     local reversals = {}
     for id, entry in pairs(entries) do
-        if valid[id] and entry.k == K.reversal and entry.x then
+        if entry.k == K.reversal and entry.x then
             reversals[#reversals + 1] = entry
         end
     end
@@ -284,13 +391,13 @@ function Coins.Build()
 
     local balances, history = {}, {}
     for id, entry in pairs(entries) do
-        if valid[id] then
-            local main = ns.MainOf(entry.m) or entry.m
+        local main = ns.MainOf(entry.m) or entry.m
+        if entry.k ~= K.opening or entry.a ~= 0 then
             history[main] = history[main] or {}
             table.insert(history[main], entry)
-            if not voided[id] and (entry.k == K.recruit or entry.k == K.adjust) then
-                balances[main] = (balances[main] or 0) + entry.a
-            end
+        end
+        if not voided[id] and entry.k ~= K.reversal then
+            balances[main] = (balances[main] or 0) + entry.a
         end
     end
     for _, list in pairs(history) do
@@ -298,7 +405,7 @@ function Coins.Build()
             return a.t > b.t
         end)
     end
-    cache = { entries = entries, holders = holders, valid = valid, voided = voided, balances = balances, history = history }
+    cache = { entries = entries, valid = valid, authors = authors, firsthand = firsthand, folded = folded, voided = voided, balances = balances, history = history }
     return cache
 end
 
@@ -372,8 +479,8 @@ function Coins.Describe(entry)
         return ("Undone (%s). Reason: %s"):format(what, entry.r or "none given")
     elseif entry.k == K.boss then
         return "Boss kill"
-    elseif entry.k == K.spend then
-        return "Monkey Coin raid"
+    elseif entry.k == K.opening then
+        return "Balance from earlier entries"
     end
     return "?"
 end
@@ -388,14 +495,79 @@ local function OwnLedger()
     return record
 end
 
+-- Copies of other officers' entries that their author still holds. They can
+-- make way for new entries without losing anyone's coins.
+local function IsSpare(ledger, entry)
+    return entry.au ~= nil and ledger.firsthand[entry.id] == true and ledger.authors[entry.id] == entry.au
+end
+
+function Coins.RaidRoom()
+    local record = OwnLedger()
+    if not record then
+        return 0
+    end
+    local ledger, held = Coins.Build(), 0
+    for _, entry in ipairs(record.e) do
+        if not IsSpare(ledger, entry) then
+            held = held + 1
+        end
+    end
+    return math.max(0, Coins.MAX_ENTRIES - held)
+end
+
+-- Drops spare copies, oldest first, until count more entries fit under limit.
+-- A brought-forward set goes last, and as a whole: part of one counts for nothing.
+local function MakeRoom(record, count, limit)
+    local need = #record.e + count - (limit or Coins.MAX_ENTRIES)
+    if need <= 0 then
+        return true
+    end
+    local ledger, singles, sets = Coins.Build(), {}, {}
+    for _, entry in ipairs(record.e) do
+        if IsSpare(ledger, entry) then
+            if entry.k == K.opening then
+                sets[entry.au] = sets[entry.au] or {}
+                table.insert(sets[entry.au], entry)
+            else
+                singles[#singles + 1] = entry
+            end
+        end
+    end
+    table.sort(singles, function(a, b)
+        if a.t ~= b.t then
+            return a.t < b.t
+        end
+        return a.id < b.id
+    end)
+    local drop = {}
+    for _, entry in ipairs(singles) do
+        if need > 0 then
+            drop[entry], need = true, need - 1
+        end
+    end
+    for _, set in pairs(sets) do
+        if need > 0 then
+            for _, entry in ipairs(set) do
+                drop[entry], need = true, need - 1
+            end
+        end
+    end
+    if need > 0 then
+        return false
+    end
+    local list = {}
+    for _, entry in ipairs(record.e) do
+        if not drop[entry] then
+            list[#list + 1] = entry
+        end
+    end
+    record.e = list
+    return true
+end
+
 -- A completed auction can post the winner's accrued earnings and purchase
 -- together. Keep the existing adjustment format so older peers see both.
 -- Validate the whole batch against the merged ledger before changing it.
-function Coins.RaidRoom()
-    local record = OwnLedger()
-    return record and math.max(0, Coins.MAX_ENTRIES - #record.e) or 0
-end
-
 function Coins.CommitRaid(rows)
     if not ns.ActiveGuild() or not ns.IsOfficer() then return false, "Officer required." end
     local record = OwnLedger()
@@ -411,6 +583,7 @@ function Coins.CommitRaid(rows)
         end
         seen[id] = true
         local old, reason = ledger.entries[id], ns.Clip(row.r, LIM.reason)
+        if ledger.folded[id] then return false, "This receipt is already in an earlier balance." end
         if old then
             if not ledger.valid[id] or ledger.voided[id] or old.k ~= K.adjust or old.m ~= m
                     or old.a ~= a or old.r ~= reason or Coins.AuthorOf(old) ~= ns.MyGUID() then
@@ -428,6 +601,7 @@ function Coins.CommitRaid(rows)
             return false, "Balance changed. Review this purchase."
         end
     end
+    if not MakeRoom(record, #batch) then return false, "Officer ledger full. Keep this raid for recovery." end
     for _, entry in ipairs(batch) do record.e[#record.e + 1] = entry end
     Coins.Invalidate()
     Data.TouchOwn(record, "E")
@@ -452,19 +626,10 @@ local function Add(entry)
     if reserved > 0 then
         local id = "D:" .. ns.DKP.run.id .. ":P"
         if entry.k == K.reversal and entry.x and entry.x:sub(1, #id) == id then reserved = reserved - 1 end
-        if #record.e + reserved >= Coins.MAX_ENTRIES then return false end
+        if Coins.RaidRoom() <= reserved then return false end
     end
-    if #record.e >= Coins.MAX_ENTRIES then
-        -- make room: the oldest copy of another officer's entry goes first
-        for i, old in ipairs(record.e) do
-            if old.au then
-                table.remove(record.e, i)
-                break
-            end
-        end
-        if #record.e >= Coins.MAX_ENTRIES then
-            return false
-        end
+    if not MakeRoom(record, 1) then
+        return false
     end
     table.insert(record.e, entry)
     Coins.Invalidate()
@@ -504,11 +669,7 @@ function Coins.AuthorOf(entry)
     if entry.au then
         return entry.au
     end
-    for holder, author in pairs(Coins.Build().holders[entry.id] or {}) do
-        if author == holder then
-            return holder
-        end
-    end
+    return Coins.Build().authors[entry.id]
 end
 
 -- Officers undo an entry. The entry and the undo both stay in the history,
@@ -523,11 +684,17 @@ function Coins.Reverse(id, reason)
     end
     local ledger = Coins.Build()
     local target = ledger.entries[id]
+    if ledger.folded[id] or target and target.k == K.opening then
+        return false, "Earlier entries can't be undone. Add or remove coins instead."
+    end
     if not target or not ledger.valid[id] then
         return false, "That entry isn't in the ledger."
     end
     if ledger.voided[id] then
         return false, "That entry is already undone."
+    end
+    if Lib.Now() - target.t > Coins.UNDO_DAYS * ns.DAY then
+        return false, ("Entries older than %d days can't be undone. Add or remove coins instead."):format(Coins.UNDO_DAYS)
     end
     local ok = Add({ id = "V:" .. id .. ":" .. Lib.Now(), k = K.reversal, m = target.m, a = 0, t = Lib.Now(), x = id, r = ns.Clip(reason or "", LIM.reason) })
     return ok
@@ -549,7 +716,8 @@ function Coins.AwardRecruit(recruitGUID, inviterGUID, joinTime)
 end
 
 -- Officers copy the other officers' adjustments and reversals into their own
--- ledger, so they survive their author leaving or losing the rank.
+-- ledger, so they survive their author leaving or losing the rank. Entries no
+-- officer author holds any more go first. The rest leave a tenth of it free.
 function Coins.Mirror()
     if not ns.IsOfficer() then
         return
@@ -558,29 +726,60 @@ function Coins.Mirror()
     if not record then
         return
     end
-    local ledger = Coins.Build()
-    local added = false
-    local limit = Coins.MAX_ENTRIES - (ns.DKP and ns.DKP.ReservedSlots and ns.DKP.ReservedSlots() or 0)
+    local ledger, me = Coins.Build(), ns.playerGUID
+    local reserved = ns.DKP and ns.DKP.ReservedSlots and ns.DKP.ReservedSlots() or 0
+    local full = Coins.MAX_ENTRIES - reserved
+    local relaxed = math.min(full, Coins.MAX_ENTRIES - math.floor(Coins.MAX_ENTRIES / 10))
+    local have, groups, sets, changed = {}, {}, {}, false
+    for _, entry in ipairs(record.e) do
+        have[entry.id] = true
+    end
     for id, entry in pairs(ledger.entries) do
-        if ledger.valid[id] and (entry.k == K.adjust or entry.k == K.reversal) and not Holds(record, id) and #record.e < limit then
+        local author = ledger.authors[id]
+        if not have[id] and author ~= me and entry.k ~= K.recruit then
+            local group = entry.k == K.opening and sets[author]
+            if not group then
+                group = { t = entry.t, id = id, spare = ledger.firsthand[id] == true, set = entry.k == K.opening }
+                groups[#groups + 1] = group
+                if group.set then
+                    sets[author] = group
+                end
+            end
             local copy = {}
             for key, value in pairs(entry) do
                 copy[key] = value
             end
-            copy.au = entry.au or (function()
-                for holder, author in pairs(ledger.holders[id]) do
-                    if author == holder then
-                        return holder
-                    end
-                end
-            end)()
-            if copy.au and copy.au ~= ns.playerGUID then
-                table.insert(record.e, copy)
-                added = true
+            copy.au = author
+            group[#group + 1] = copy
+            if id < group.id then
+                group.id = id
             end
         end
     end
-    if added then
+    table.sort(groups, function(a, b)
+        if a.spare ~= b.spare then
+            return b.spare
+        elseif a.set ~= b.set then
+            return a.set
+        elseif a.t ~= b.t then
+            return a.t > b.t
+        end
+        return a.id < b.id
+    end)
+    for _, group in ipairs(groups) do
+        local fits = #record.e + #group <= (group.spare and relaxed or full)
+        if fits or not group.spare and MakeRoom(record, #group, full) then
+            for _, copy in ipairs(group) do
+                record.e[#record.e + 1] = copy
+            end
+            changed = true
+        end
+    end
+    local list = Pruned(record.e, me, ledger.folded)
+    if #list ~= #record.e then
+        record.e, changed = list, true
+    end
+    if changed then
         Coins.Invalidate()
         Data.TouchOwn(record, "E")
     end

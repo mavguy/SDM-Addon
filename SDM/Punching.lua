@@ -1,4 +1,4 @@
--- Punching.lua. Shared attempts, daily races and best finishes by main.
+-- Punching.lua. Shared attempts, daily races and best finishes of the month by main.
 local _, ns = ...
 local P, Data = ns.Punch, ns.Punch.Data
 P.Clock = GetTimePreciseSec or GetTime

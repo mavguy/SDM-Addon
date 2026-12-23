@@ -8,17 +8,14 @@ local function Label(parent, font, color, anchor, x, y, align)
 end
 
 local function Board(p)
-    local board = O.Board(p.period)
+    local board = O.Board("month")
     if p.board == board then return end
-    local keep = p.board and p.board.period == board.period and p.board.start == board.start
     p.board = board
     local mine = board.mine
-    UI.ShowGameScores(p, board.rows, mine, mine and mine.place, keep)
+    UI.ShowGameScores(p, board.rows, mine, mine and mine.place, board.today)
 end
 
-local function FruitTip()
-    return "Play on any character. Only the highest finished score counts under your main's name."
-end
+local FRUIT_TIP = "Play on any character. Only the highest finished score of the month counts under your main's name."
 
 local function BuildSide(p)
     local side = UI.GameSide(p, "FruitTitle")
@@ -30,7 +27,7 @@ local function BuildSide(p)
     label:SetText("Multiplier")
     p.count = Label(side, "GameFontHighlight", "white", "TOPRIGHT", -58, 102, "RIGHT")
     p.help = side.help
-    UI.Tip(p.help, "Going Bananas", "Move the mouse to aim. Left-click to drop. Matching fruit merge on contact. Each extra merge in a chain adds 10 points.\n\nMerge two banana bunches to earn a Shake. Click the Shake button to use it.\n\nTwo Snapvine Watermelons earn a Blessed Sunfruit and 250 bonus points. Only the pair disappears. Each harvest adds 1× for the rest of the run.\n\nTwo seconds above the rim ends the game. Your highest finished score counts once per period under your main's name. Combat and leaving the tab pause play.")
+    UI.Tip(p.help, "Going Bananas", "Move the mouse to aim. Left-click to drop. Matching fruit merge on contact. Each extra merge in a chain adds 10 points.\n\nMerge two banana bunches to earn a Shake. Click the Shake button to use it.\n\nTwo Snapvine Watermelons earn a Blessed Sunfruit and 250 bonus points. Only the pair disappears. Each harvest adds 1× for the rest of the run.\n\nTwo seconds above the rim ends the game. Your highest finished score of the month counts under your main's name. Combat and leaving the tab pause play.")
     local points = UI.Eyebrow(side, "Score")
     points:SetPoint("TOPLEFT", 13, -134)
     p.score = Label(side, "GameFontNormalLarge", "white", "TOPLEFT", 13, 150)
@@ -67,7 +64,7 @@ local function BuildSide(p)
         UI.Tip(btn, F.NAMES[i], tip)
         p.steps[i] = btn
     end
-    UI.GameScores(p, side, Board, FruitTip, "Finish a game to take the first spot.")
+    UI.GameScores(p, side, FRUIT_TIP, "Finish a game to take the first spot.")
 end
 
 local function SetPoints(label, points)
@@ -209,7 +206,7 @@ function UI.RefreshFruit(p)
 end
 
 function UI.CheckFruit(p)
-    if p.game ~= O.Get() or p.board ~= O.Board(p.period) or p.reason ~= O.Block(p.game) then
+    if p.game ~= O.Get() or p.board ~= O.Board("month") or p.reason ~= O.Block(p.game) then
         UI.RefreshFruit(p)
     end
 end

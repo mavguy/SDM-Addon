@@ -5,7 +5,8 @@
 -- anything else. A member's record holds their own results, newest first:
 --   sc  { { g = game, d = the day (Daily.Today), n = tries, t = when } }
 -- one per game number per day. Neither guesses nor dropped fruit are shared.
--- Going Bananas keeps the best finishes for today, this week and this month.
+-- Going Bananas keeps the best finishes for today, this week and this month:
+-- SDM 1.0.0 and older still show daily and weekly boards.
 --
 -- Game 1: five letters, six tries, the same for the whole guild on a day
 -- (Daily.Deal). A try is marked letter by letter: 2 in its place, 1 elsewhere,
@@ -14,8 +15,8 @@
 -- marker locks linked accounts once it arrives through guild sync. A win
 -- goes into the record of the character that finished it.
 --
--- The first finish of a main or linked alt counts each realm day. Weekly
--- and monthly boards rank wins, total tries, then the time of the last win.
+-- The first finish of a main or linked alt counts each realm day. The board
+-- shows each player's best win of the month: fewest tries, ties share a place.
 local _, ns = ...
 local Lib = LibGuildSync
 local G = ns.G
@@ -510,28 +511,33 @@ function Games.Board(game, day, period)
             end
         end
         if next(first) then
-            local wins, tries, last = 0, 0, 0
+            local wins, best = 0, nil
             for _, result in pairs(first) do
                 if game ~= Games.FIVE or result.n <= Games.TRIES then
-                    wins, tries, last = wins + 1, tries + result.n, math.max(last, result.t)
+                    wins = wins + 1
+                    if not best or result.n < best.n or (result.n == best.n and result.t < best.t) then
+                        best = result
+                    end
                 end
             end
-            if wins > 0 then
-                list[#list + 1] = { guid = person, person = person, wins = wins, n = tries, t = last }
+            if best then
+                list[#list + 1] = { guid = person, person = person, wins = wins, n = best.n, t = best.t, d = best.d }
             end
             wipe(first)
         end
     end
     table.sort(list, function(a, b)
-        if a.wins ~= b.wins then
-            return a.wins > b.wins
-        elseif a.n ~= b.n then
+        if a.n ~= b.n then
             return a.n < b.n
         elseif a.t ~= b.t then
             return a.t < b.t
         end
         return a.guid < b.guid
     end)
+    for i, row in ipairs(list) do
+        local prev = list[i - 1]
+        row.place = prev and prev.n == row.n and prev.place or i
+    end
     cache = cache or {}
     cache[key] = list
     return list

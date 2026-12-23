@@ -168,25 +168,30 @@ end
 local function animate(g)
     g.tickAt, g.statAt = 0, 0
     local r = g.race
-    local active = not r.invalid and (r.start and not r.ms or g.impact and P.Clock()-g.impact < 1.62)
+    local running = r.start and not r.ms and not r.invalid
+    local active = running or g.impact and P.Clock()-g.impact < 1.62
     g:SetScript("OnUpdate", active and update or nil)
 end
 
 local function standings(g)
-    local rows, mine, place = P.Board(g.period)
+    local rows, mine, place = P.Board("month")
     if g.list.items ~= rows then
-        UI.ShowGameScores(g,rows,mine,place,g.period==g.previous and g.race.day==g.lastDay)
-        g.previous, g.lastDay = g.period, g.race.day
+        UI.ShowGameScores(g,rows,mine,place,g.race.day)
     end
+end
+
+local function fastest(history)
+    local best
+    for i, v in ipairs(history) do
+        if v.ms > 0 and (not best or v.ms < history[best].ms) then best = i end
+    end
+    return best
 end
 
 local function attempts(g, history)
     local r = g.race
     g.count:SetText(("%d / %d attempts"):format(#history,P.LIMIT))
-    local best
-    for i, v in ipairs(history) do
-        if v.ms > 0 and (not best or v.ms < history[best].ms) then best = i end
-    end
+    local best = fastest(history)
     for i, item in ipairs(g.tries) do
         local v = history[i]
         local current = v and v.guid == ns.MyGUID() and v.t == r.stamp
@@ -212,15 +217,20 @@ function UI.RefreshPunch(g)
     local over = not live and (r.ms or r.invalid or full)
     g.block = nil
     if not live then g.block = P.StartBlock() elseif InCombatLockdown() then g.block = "In combat" end
-    if r.invalid then g.impact = nil end
+    -- The punch to replay: this run's, or else today's best one, so it stays
+    -- after a reload or an unfinished last attempt.
+    local best = fastest(history)
+    local punch = r.ms or best and history[best].ms
+    if punch ~= g.punch and not r.ms then g.impact = nil end
+    g.punch = punch
     if (over or InCombatLockdown()) and g.box:HasFocus() then g.box:ClearFocus() end
     g.box:SetShown(not over)
-    g.replay:SetShown(r.ms ~= nil)
+    g.replay:SetShown(not not (over and punch))
     g.again:SetShown(not not over)
     g.again:SetEnabled(not full and not g.block)
     g.again:SetSelected(not full and not g.block)
     g.again:SetText(full and "Back tomorrow" or "Next attempt")
-    g.done:SetShown(not not over and not r.ms)
+    g.done:SetShown(not not over and not punch)
     g.done:SetText(r.invalid and "No score" or "All attempts used")
     local sub = "Ignore case  ·  Include spaces and punctuation"
     if r.ms then
@@ -310,7 +320,7 @@ local function entry(g)
         if box:IsShown() and not InCombatLockdown() then box:SetFocus() end
     end)
     g.replay = UI.FlatButton(g,"Replay punch",174,39,function()
-        if not g.race.ms then return end
+        if not g.punch then return end
         g.impact = P.Clock()
         UI.DrawPunchRing(g,g.impact)
         animate(g)
@@ -362,7 +372,7 @@ local function sidePanel(g)
     g.date = label(side,11,103,"GameFontHighlightSmall","white")
     g.count = UI.Text(side,"GameFontHighlight","acidLight","RIGHT")
     g.count:SetPoint("RIGHT",side.help,"LEFT",-12,0)
-    UI.Tip(side.help,"Monkey Punching","Three attempts per main each realm day. Everyone types the same three sentences.\n\nClick the passage or the field below it. The first key spends one attempt. Type the highlighted letter, including spaces and punctuation. Case is ignored. A miss costs time.\n\nThe clock keeps running if you leave the tab. Logging out or reloading spends an unfinished attempt. Finish before realm midnight.\n\nFive characters count as one word. Only your best completed speed counts.")
+    UI.Tip(side.help,"Monkey Punching","Three attempts per main each realm day. Everyone types the same three sentences.\n\nClick the passage or the field below it. The first key spends one attempt. Type the highlighted letter, including spaces and punctuation. Case is ignored. A miss costs time.\n\nThe clock keeps running if you leave the tab. Logging out or reloading spends an unfinished attempt. Finish before realm midnight.\n\nFive characters count as one word. Only your best completed speed of the month counts.")
     g.tries = {}
     for i, name in ipairs({"WPM","ACCURACY","TIME"}) do
         local x = (i-2)*113
@@ -376,9 +386,7 @@ local function sidePanel(g)
         card.value = label(card,0,25,"GameFontHighlight","gold","CENTER")
         g.tries[i] = card
     end
-    UI.GameScores(g,side,UI.RefreshPunch,function()
-        return "Highest completed WPM. One row per main, including linked alts. Ties share a place."
-    end,"No finishes yet.","Top speed")
+    UI.GameScores(g,side,"Highest completed WPM of the month. One row per main, including linked alts. Ties share a place.","No finishes yet.","Top speed")
 end
 
 function UI.BuildPunch(parent)

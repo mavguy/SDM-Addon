@@ -13,15 +13,14 @@ local function label(parent,x,y,w,msg,color,font,align)
     return s
 end
 local function scores(p)
-    local rows=KW.Board(p.period)
+    local rows=KW.Board("month")
     local mine,rank
     local main=ns.MainOf(ns.playerGUID)
     for i,row in ipairs(rows) do
         row.person=row.guid
         if row.guid==main then mine,rank=row,i end
     end
-    UI.ShowGameScores(p,rows,mine,rank,p.prev==p.period)
-    p.prev=p.period
+    UI.ShowGameScores(p,rows,mine,rank,ns.Daily.Today())
 end
 local function accept()
     if KW.Accept() and not visible() then UI.Show("games","keg") end
@@ -120,9 +119,7 @@ local function buildSide(p)
     p.practice=UI.FlatButton(side,"Practice",247,32,function() KW.Practice() end)
     p.practice:SetPoint("TOPLEFT",88,-194)
     UI.Tip(p.practice,"Practice","Play against Captain Flint. Practice never changes the guild scoreboard.")
-    UI.GameScores(p,side,scores,function()
-        return "Wins and losses in completed guild duels. Linked characters share their main’s score."
-    end,"No guild duels yet.","Duel scores")
+    UI.GameScores(p,side,"Wins and losses in this month's completed guild duels. Linked characters share their main’s score.","No guild duels yet.","Duel scores")
 end
 function UI.BuildKeg(tab)
     local p=CreateFrame("Frame",nil,tab)

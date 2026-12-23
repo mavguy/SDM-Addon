@@ -28,11 +28,14 @@ local function build()
     c.hint:SetText("Main spec first. Pay up to 1 above the next bid in your group, or the minimum if bidding alone.")
     local mini=K.Window(140,35,250,95)
     c.compact=mini
+    -- Over the raid desk, the main window and SDM's editors.
+    c:SetFrameStrata("DIALOG")
+    mini:SetFrameStrata("DIALOG")
     mini.open=button(mini,4,5,132,"Bid",function() K.ShowCard() end)
     c.mini=button(c,297,8,30,"–",function()
         c.small=true
         c:Hide()
-        mini:Show()
+        UI.Present(mini)
     end,"Minimize the bid card.")
     c:SetScript("OnHide",function() c.amount:ClearFocus() end)
     return c
@@ -41,6 +44,12 @@ end
 local function hide()
     local c=UI.raidCard
     if c then c:Hide() c.compact:Hide() end
+end
+
+-- The timer is running, so come up in front. Refreshes of a visible card
+-- leave the order alone, or it would jump over a window just clicked.
+local function reveal(f,on)
+    if on and not f:IsShown() then UI.Present(f) else f:SetShown(on) end
 end
 
 local function updateTime(c,item)
@@ -88,8 +97,8 @@ local function refresh()
     c.os:SetEnabled(ready and v.wallet>=item.minimum)
     c.pass:SetEnabled(ready)
     updateTime(c,item)
-    c:SetShown(not c.small)
-    c.compact:SetShown(c.small)
+    reveal(c,not c.small)
+    reveal(c.compact,c.small)
 end
 
 function K.ShowCard()

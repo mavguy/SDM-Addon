@@ -1,5 +1,5 @@
 -- Monkeying Around. All games use the same 352 x 438 side panel and
--- five-row, scrollable standings. Each owns its period, results and offset.
+-- six-row, scrollable standings: each player's best score of the month.
 local _, ns = ...
 local UI = ns.UI
 
@@ -24,16 +24,13 @@ function UI.GameSide(parent, title)
     return side
 end
 
-local function Result(item, period, units)
+local function Result(item, units)
     if item.wpm then return ("%.1f WPM"):format(item.wpm) end
     if item.w then return ("%d W  ·  %d L"):format(item.w,item.l) end
     if item.score then
         return ("%.0f"):format(item.score) .. (units and " pts" or "")
     end
-    local tries = item.n == 1 and "1 try" or (item.n .. " tries")
-    if period == "day" then return tries end
-    local wins = item.wins == 1 and "1 win" or (item.wins .. " wins")
-    return wins .. " · " .. tries
+    return item.n == 1 and "1 try" or (item.n .. " tries")
 end
 
 local function MakeRow(row)
@@ -57,6 +54,10 @@ local function MakeRow(row)
         if self.item.score then
             return ("%.0f points\nBest finish across linked characters. Ties share a place."):format(self.item.score)
         end
+        if self.item.n then
+            local item = self.item
+            return ("Best: %s  ·  %s\n%d solved this month"):format(Result(item), date("!%b %d",item.d*ns.DAY), item.wins)
+        end
         return self.points:GetText()
     end)
 end
@@ -64,7 +65,7 @@ end
 local function DrawRow(row, item, index, panel)
     local rank = item.place or index
     row.place:SetText(rank <= 5 and rank or ns.Paint("muted", tostring(rank)))
-    local points = Result(item, panel.period)
+    local points = Result(item)
     row.points:SetFontObject(#points > 9 and "GameFontHighlightSmall" or "GameFontHighlight")
     row.points:SetText(points)
     -- The value gets its natural width first. Wide surnames can use the
@@ -77,44 +78,37 @@ local function DrawRow(row, item, index, panel)
     UI.Shade(row, item == panel.mine)
 end
 
-local periods = {
-    { "day", "Daily", "Today on the realm" },
-    { "week", "Weekly", "Since Monday" },
-    { "month", "Monthly", "Since the first of the month" },
-}
-
-function UI.GameScores(panel, side, refresh, tip, empty, heading)
+function UI.GameScores(panel, side, tip, empty, heading)
     UI.GameLine(side, 248)
-    local title = UI.Text(side, "GameFontNormal", "gold")
-    title:SetPoint("TOPLEFT", 10, -253)
-    title:SetText(heading or "High scores")
+    panel.scoreHeading = heading or "High scores"
+    panel.scoreTitle = UI.Text(side, "GameFontNormal", "gold")
+    panel.scoreTitle:SetPoint("TOPLEFT", 10, -253)
+    panel.scoreTip = CreateFrame("Frame", nil, side)
+    panel.scoreTip:SetPoint("TOPLEFT", 9, -249)
+    panel.scoreTip:SetSize(165, 20)
+    panel.scoreTip:EnableMouse(true)
+    UI.Tip(panel.scoreTip, "This month on the realm", tip)
     panel.place = UI.Text(side, "GameFontHighlightSmall", "acid", "RIGHT")
     panel.place:SetPoint("TOPRIGHT", -10, -254)
-    panel.period, panel.periods = "day", {}
-    for i, spec in ipairs(periods) do
-        local id, label, range = unpack(spec)
-        local button = UI.FlatButton(side, label, 108, 22, function()
-            panel.period = id
-            for key, other in pairs(panel.periods) do other:SetSelected(key == id) end
-            refresh(panel)
-        end)
-        button:SetPoint("TOPLEFT", 9 + (i - 1) * 113, -270)
-        button:SetSelected(id == panel.period)
-        panel.periods[id] = button
-        UI.Tip(button, range, tip(id))
-    end
     panel.list = UI.List(side, 27, MakeRow, function(row, item, index)
         DrawRow(row, item, index, panel)
     end)
-    panel.list:SetPoint("TOPLEFT", 7, -296)
+    panel.list:SetPoint("TOPLEFT", 7, -270)
     panel.list:SetPoint("BOTTOMRIGHT", -7, 6)
     panel.list.emptyMessage = empty
 end
 
 -- Do this only when the active standings change. Keep the local result
--- visible in the heading even when its row has scrolled offscreen.
-function UI.ShowGameScores(panel, rows, mine, rank, keep)
+-- visible in the heading even when its row has scrolled offscreen. day is
+-- the realm day shown. A new month starts at the top of the list.
+function UI.ShowGameScores(panel, rows, mine, rank, day)
+    local month = ns.Games.PeriodStart("month", day)
+    local keep = panel.scoreMonth == month
+    if not keep then
+        panel.scoreMonth = month
+        panel.scoreTitle:SetText(date("!%B", month * ns.DAY) .. "  ·  " .. panel.scoreHeading)
+    end
     panel.mine = mine
-    panel.place:SetText(mine and ("You  #" .. rank .. "  ·  " .. Result(mine, panel.period, true)) or "")
+    panel.place:SetText(mine and ("You  #" .. rank .. "  ·  " .. Result(mine, true)) or "")
     panel.list:SetItems(rows, keep)
 end

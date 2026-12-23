@@ -135,16 +135,12 @@ Open `/sdm games` and choose **Monkey Word**, **Going Bananas**, **Keg Wars** or
 
 #### Monkey Word
 
-Switch between **Daily**, **Weekly** and **Monthly** without losing your current guess.
-
 - **The same word for everyone.** Each day the whole guild gets the same five-letter word. It changes at the realm's midnight.
 - **Six tries.** Click the board or the gold field below it to type, or use the on-screen keyboard. Enter five letters and press Enter or click **Guess**. Green means the right spot, gold means the letter belongs elsewhere and grey means absent or already accounted for. Any five letters count.
 - **One game per realm day.** You can type during the guild check at login. When **Guess** lights up, submit your first guess to start. Switch characters on that account to resume. A win or six misses ends the game for the day.
 - **Playing on multiple accounts?** Link your alts in **Roster** and run SDM 0.6.0 or later on each account. Once a start or finish reaches the other account, it cannot start a second game that day. Unlinked characters, older clients and accounts that never receive the update can still play independently.
-- **Daily** ranks winners by fewest tries. An earlier win breaks a tie.
-- **Weekly** starts on Monday at midnight realm time. **Monthly** starts on the first of the month at midnight realm time. The dates above the scores show the current period through today.
-- **Scoring** combines a main and its linked alts under the main's name on all three boards. If two accounts played before syncing, the first completed game counts, even if it was a loss. The weekly and monthly boards rank players by wins, then fewest total tries, then who finished their last winning puzzle first.
-- Monkey Word works with SDM 0.5.9. The weekly and monthly views need 0.5.10. They use the results members still have, so the first month after upgrading may be incomplete.
+- **High scores** shows each player's best puzzle of the month. Fewest tries ranks first and ties share a place. A new month starts on the first at midnight realm time.
+- **Scoring** combines a main and its linked alts under the main's name. If two accounts played before syncing, the first completed game counts, even if it was a loss.
 
 #### Going Bananas
 
@@ -155,8 +151,8 @@ Open **Monkeying Around → Going Bananas**, `/sdm fruit` or `/sdm bananas`. Mov
 - **Harvest** a Blessed Sunfruit by merging two Snapvine Watermelons. Only that pair disappears. You earn 250 bonus points at your current multiplier. Each harvest raises it by 1× for every subsequent merge in that run.
 - **Watch the rim.** Fruit above the line for two seconds ends the game. Try a match or a Shake during the warning. Combat and leaving the tab pause the action. Characters on the same account can resume the basket.
 - **Your best** is the highest score you finished on this account. Restarting discards an unfinished run.
-- **High scores** shows one row per main. Play as often as you like on any linked character. Only your highest finished score in each period counts. Ties share a place. Scroll past the first five to see the rest of the guild.
-- **Daily**, **Weekly** and **Monthly** use the realm clock. The day you finish counts. Weeks start on Monday and months on the first.
+- **High scores** shows one row per main. Play as often as you like on any linked character. Only your highest finished score of the month counts. Ties share a place. Scroll past the first five to see the rest of the guild.
+- The board uses the realm clock. The day you finish counts. Months start on the first.
 
 #### Keg Wars
 
@@ -166,16 +162,16 @@ Open `/sdm keg` or `/sdm kegwars`. Choose **Challenge** beside an available guil
 - **Aim and fire.** Drag from the cannon, drag in the sky or use the angle and power buttons. Check the wind, pick a weapon and click **Fire!** Powder kegs are unlimited. Hover over the other weapons to see what they do.
 - **Watch the target.** The bullseye gives bonus damage. Hit a supply crate to repair up to 12 HP. **Skip** jumps to the end of the shot and keeps its result.
 - **Win the duel.** Bring the other fort to zero HP. Leaving or timing out cancels an unfinished duel. Practice never counts toward guild standings.
-- **Check your record.** Daily, weekly and monthly standings combine wins and losses under your main across linked characters. More wins rank higher, then fewer losses. The boards use realm time. Weeks start on Monday and months start on the first.
+- **Check your record.** The board combines the month's wins and losses under your main across linked characters. More wins rank higher, then fewer losses. Months start on the first, realm time.
 
 #### Monkey Punching
 
 Type `/sdm punch` or pick **Monkey Punching** in Monkeying Around. Every realm day brings the whole guild the same three sentences. Expect Violet's antics, tales of Bezine's tanking and mishaps around Azeroth.
 
 - **Start a run.** Click the story or the gold field and start typing. The first character starts the clock and spends one attempt while SDM checks for earlier starts in the background. Your main and linked alts share **three attempts total** each day.
-- **Type the highlighted character.** A dot marks a space. Include punctuation. Capitalization is optional. A miss leaves the cursor in place. Just press the correct key. The last period lands the punch. **Replay punch** shows the animation again for free.
+- **Type the highlighted character.** A dot marks a space. Include punctuation. Capitalization is optional. A miss leaves the cursor in place. Just press the correct key. The last period lands the punch. **Replay punch** shows the animation again for free, even after your third attempt.
 - **Watch the clock.** Escape releases the keyboard. Switching tabs and combat leave the clock running. Finish before realm midnight. Reloading or logging out ends the run and keeps the attempt spent.
-- **Beat your best.** Five characters count as one word. Finish all 150 characters in 30 seconds for 60 WPM. Daily, weekly and monthly boards keep your fastest finish in each period under your main's name. Tied speeds share a place. Weeks start on Monday and months on the first.
+- **Beat your best.** Five characters count as one word. Finish all 150 characters in 30 seconds for 60 WPM. The board keeps your fastest finish of the month under your main's name. Tied speeds share a place. Months start on the first.
 - **Use more than one account?** Link your characters in Roster and run SDM 1.0.0 or later on each. If starts overlap before the accounts sync, only the first three starts count.
 
 ### Monkey Coins
@@ -187,7 +183,8 @@ A character is an alt when an officer links it to a main (this beats everything 
 - **Officers** add or remove coins for anything else, with a reason everyone can see, and can undo entries.
 - Coins are as trustworthy as the guild: every entry shows who wrote it, and the rules are checked by
   each reader, but someone who edits their own addon files could still try to forge entries. Officers
-  can see and undo any entry.
+  can see any entry and undo it for 28 days. Older entries are corrected with Add / remove.
+- Officer ledgers have a 500-entry limit. Check available space before starting a raid.
 - **Raid loot** uses the rules below. A separate bonus for level 50–60 groups with at least 70% SDM remains a future idea.
 
 Officer means the Guild Master, any rank named for officers (Officer, Officer (Alt)), any rank that can read officer chat, and any rank above one that can.

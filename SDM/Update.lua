@@ -27,7 +27,7 @@ local MAX_VERSION = 1000000 -- as LibGuildSync: nothing above 99.99.99
 -- Raise this only when preparing a public release. The installed build stays
 -- visible in /sdm status. LibGuildSync uses VERSION_NUM for both login hellos
 -- and new records, including those written by the individual game channels.
-local PUBLISHED_VERSION = "1.0.0"
+local PUBLISHED_VERSION = "1.0.1"
 ns.BUILD_NUM = ns.VERSION_NUM
 local published = math.min(ns.BUILD_NUM, Lib.VersionNumber(PUBLISHED_VERSION))
 

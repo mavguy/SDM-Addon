@@ -68,27 +68,33 @@ local function trim(runs, day)
     return result
 end
 
+-- The newest realm day in a record, without asking for the realm's clock.
+-- It isn't known yet when the saved records load.
+local function newest(t, runs)
+    local day = math.floor(t / ns.DAY) - 1
+    for _, v in ipairs(runs) do day = math.max(day, v.d) end
+    return day
+end
+
 function Data.CleanRecord(record, now)
     local r = Data.CleanBase(record, now)
     if not r then return end
-    local runs, day = {}, ns.Daily.Today(r.t)
-    local offset = ns.ServerOffset()
+    local runs, latest = {}, math.floor(r.t / ns.DAY) + 1
     for i, v in ipairs(type(record.runs) == "table" and record.runs or {}) do
         if i > MAX then break end
-        if type(v) == "table" and Lib.IsCount(v.d, day+1) and v.d >= 10000
+        if type(v) == "table" and Lib.IsCount(v.d, latest) and v.d >= 10000
                 and Lib.IsCount(v.t, r.t) and v.t >= Lib.MIN_TIME
                 and Lib.IsCount(v.ms, P.MAX_MS) and (v.ms == 0 or v.ms >= P.MIN_MS)
                 and Lib.IsCount(v.e, P.MAX_ERRORS) and (v.ms > 0 or v.e == 0)
                 and math.floor(v.ms/1000) <= r.t - v.t + 1 then
-            -- A stored realm date may use the other side of a DST change.
-            local since = v.t + offset - v.d * ns.DAY
-            if since >= -3600 and since + math.floor(v.ms/1000) < ns.DAY+3600 then
+            -- The date must fit some realm clock, from UTC-12 to UTC+14.
+            local since = v.t - v.d * ns.DAY
+            if since >= -14*3600 and since + math.floor(v.ms/1000) < ns.DAY+12*3600 then
                 runs[#runs+1] = { d=v.d, t=v.t, ms=v.ms, e=v.e }
-                day = math.max(day, v.d)
             end
         end
     end
-    r.runs = trim(runs, day)
+    r.runs = trim(runs, newest(r.t, runs))
     return r
 end
 
@@ -112,7 +118,7 @@ function Data.CarryMissing(kept, other)
     for _, v in ipairs(kept.runs) do add(v) end
     for _, v in ipairs(other.runs) do add(v) end
     for _, v in pairs(byTime) do merged[#merged+1] = v end
-    local runs = trim(merged, ns.Daily.Today(math.max(kept.t, other.t)))
+    local runs = trim(merged, newest(math.max(kept.t, other.t), merged))
     for i = 1, math.max(#runs, #kept.runs) do
         if runs[i] ~= kept.runs[i] then
             kept.runs = runs
